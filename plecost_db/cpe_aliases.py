@@ -88,6 +88,7 @@ CPE_SLUG_ALIASES: Final[dict[tuple[str, str], str]] = {
     ("wow-company", "button_generator"): "button-generation",
     ("gtm4wp", "google_tag_manager"): "duracelltomi-google-tag-manager",
     ("holithemes", "click_to_chat"): "click-to-chat-for-whatsapp",
+    ("givewp", "givewp"): "give",  # 46 CVEs of this CPE name wordpress.org/plugins/give in their references, none "givewp"
     ("google_xml_sitemaps_project", "google_xml_sitemaps"): "google-sitemap-generator",
 }
 

@@ -670,3 +670,20 @@ def test_over_long_version_is_unmapped_bad_version() -> None:
 def test_over_long_cpe_product_is_never_published() -> None:
     res = map_cve(cve("A plugin has XSS.", (), cpe=(cpe("p" * 300, ee="2.0"),)), FakeOracle({"p" * 300: "plugin"}))
     assert res.records == () and res.reason == "bad-version"  # slug and cpe_product would exceed String(255)
+
+
+# ---------------------------------------------------------------- CVE-2023-39999 class (malformed core range)
+
+
+@pytest.mark.parametrize("bad", ["4.1-38", "28.07-17", "1.6.5-6497609"])
+def test_hyphen_digit_token_is_never_a_version(bad: str) -> None:
+    assert not mapping._parses(bad)  # PEP 440 reads "4.1-38" as 4.1.post38
+    assert mapping._valid(mapping._R(ei=bad)) is False
+
+
+def test_os_cpe_versions_never_become_core_ranges() -> None:
+    os_cpe = CpeMatch("cpe:2.3:o:fedoraproject:fedora:38:*:*:*:*:*:*:*", None, None, None, None)
+    core = CpeMatch("cpe:2.3:a:wordpress:wordpress:*:*:*:*:*:*:*:*", "6.0", None, "6.0.5", None)
+    refs = ("https://wordpress.org/plugins/wordpress/",)  # bogus ('wordpress', plugin) reference slug
+    rec = one(map_cve(cve("WordPress core issue", refs, cpe=(core, os_cpe)), FakeOracle()))
+    assert rec["software_type"] == "core" and bounds(rec) == ("6.0", None, "6.0.5", None)

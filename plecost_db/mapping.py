@@ -161,9 +161,14 @@ def _http(url: str) -> bool:
     return url.lower().startswith(("http://", "https://"))
 
 
+_IMPLICIT_POST: Final = re.compile(r"-\d+$")
+
+
 def _parses(v: str) -> bool:
     if len(v) > COLUMN_MAX["version_end_excl"]:
         return False
+    if _IMPLICIT_POST.search(v):
+        return False  # "4.1-38" is PEP 440 for 4.1.post38: a mangled range, never a version
     try:
         Version(v)
     except InvalidVersion:
@@ -325,6 +330,8 @@ class _Target:
 
 def _add(targets: dict[str, _Target], t: _Target) -> None:
     """Dedup per slug: the higher confidence supplies provenance, ranges are merged."""
+    if t.slug == "wordpress" and t.sw_type != "core":
+        return  # a reference/name tier must never merge its ranges into the core target
     old = targets.get(t.slug)
     if old is None:
         targets[t.slug] = t
@@ -451,8 +458,8 @@ def _build_targets(cve: Cve, oracle: SlugOracle) -> tuple[dict[str, _Target], bo
 
     # 1/2. CPE: core and plugin/theme products
     for m in cve.cpe_matches:
-        if _PRERELEASE_RE.search(m.criteria):
-            continue
+        if _PRERELEASE_RE.search(m.criteria) or m.criteria.split(":")[2:3] != ["a"]:
+            continue  # OS/hardware CPEs (fedora:37, debian:11) are not WordPress components; their "version" is no range
         vendor, product, version, target_sw = _parse_cpe(m.criteria)
         if not product or product == "*":
             continue
