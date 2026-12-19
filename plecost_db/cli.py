@@ -1,126 +1,135 @@
-# plecost-db/plecost_db/cli.py
+"""plecost-db command line: each command calls exactly one module function."""
 from __future__ import annotations
+
 import asyncio
+import base64
+import hashlib
+import logging
+import os
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.console import Console
 
-app = typer.Typer(name="plecost-db", help="Herramienta de generación de la base de datos CVE para Plecost.")
+from plecost_db.model import FeedError, ReleaseError
+
+app = typer.Typer(name="plecost-db", help="CVE patch feed generator for Plecost.", no_args_is_help=True)
 console = Console()
 
 
-@app.command("build-db")
-def build_db(
-    db_url: Optional[str] = typer.Option(
-        None, "--db-url", envvar="PLECOST_DB_URL",
-        help="Database URL. Default: sqlite at ~/.plecost/db/plecost.db",
-    ),
-    years: int = typer.Option(5, "--years", help="Years of NVD history to download"),
-    nvd_api_key: Optional[str] = typer.Option(
-        None, "--nvd-key", envvar="NVD_API_KEY",
-        help="NVD API key for higher rate limit (free at nvd.nist.gov)",
-    ),
-) -> None:
-    """Build the CVE database from scratch (maintainers only). Downloads N years from NVD."""
-    from plecost_db.updater import DatabaseUpdater
-
-    if not db_url:
-        db_path = Path.home() / ".plecost" / "db" / "plecost.db"
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        db_url = f"sqlite+aiosqlite:///{db_path}"
-
-    console.print(f"[bold]Building CVE database from NVD (last {years} years)...[/bold]")
-    console.print("[dim]This may take several minutes due to NVD rate limits.[/dim]")
-    console.print(f"[dim]Target: {db_url}[/dim]")
-
+def _parse_since(value: str | None) -> datetime | None:
+    """ISO date or datetime, UTC when no offset is given. Rejects anything else (the value comes from CI input)."""
+    if value is None or value == "":
+        return None
     try:
-        uvloop = __import__("uvloop")
-        asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
-    except ImportError:
-        pass
-
-    asyncio.run(DatabaseUpdater(db_url, years_back=years, nvd_api_key=nvd_api_key).run())
-    console.print("[green]Database built successfully[/green]")
-    console.print("[dim]Upload plecost.db to GitHub releases tag 'db-patches' to enable update-db for users.[/dim]")
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        console.print(f"[red]invalid --backfill-since (ISO date expected): {value!r}[/red]")
+        raise typer.Exit(2)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-@app.command("sync-db")
-def sync_db(
-    db_url: Optional[str] = typer.Option(
-        None, "--db-url", envvar="PLECOST_DB_URL",
-        help="Database URL. Default: sqlite at ~/.plecost/db/plecost.db",
-    ),
-    nvd_api_key: Optional[str] = typer.Option(
-        None, "--nvd-key", envvar="NVD_API_KEY",
-        help="NVD API key for higher rate limit",
-    ),
-    output_patch: Optional[str] = typer.Option(
-        None, "--output-patch",
-        help="Path to write the generated daily JSON patch file",
-    ),
-) -> None:
-    """Incremental sync: fetch only CVEs modified since last run. Used by CI."""
-    from plecost_db.incremental import IncrementalUpdater
-
-    if not db_url:
-        db_path = Path.home() / ".plecost" / "db" / "plecost.db"
-        db_url = f"sqlite+aiosqlite:///{db_path}"
-
-    console.print("[bold]Syncing CVE database (incremental)...[/bold]")
-
-    try:
-        uvloop = __import__("uvloop")
-        asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
-    except ImportError:
-        pass
-
-    count = asyncio.run(IncrementalUpdater(db_url, nvd_api_key=nvd_api_key, output_patch=output_patch).run())
-    console.print(f"[green]Processed {count} CVEs[/green]")
+def _load_keys(keys_dir: Path) -> dict[str, bytes]:
+    """key_id -> raw public key. PLECOST_DB_VERIFY_KEY (base64 raw key) replaces the directory when set."""
+    env = os.environ.get("PLECOST_DB_VERIFY_KEY", "").strip()
+    texts = [env] if env else [p.read_text().strip() for p in sorted(keys_dir.glob("index-signing-*.pub"))]
+    keys: dict[str, bytes] = {}
+    for text in texts:
+        raw = base64.b64decode(text, validate=True)
+        if len(raw) != 32:
+            raise ReleaseError("public key must be 32 raw bytes")
+        keys[hashlib.sha256(raw).hexdigest()[:16]] = raw
+    return keys
 
 
 @app.command("sync-feed")
 def sync_feed(
-    db_url: Optional[str] = typer.Option(
-        None, "--db-url", envvar="PLECOST_DB_URL",
-        help="Database URL. Default: sqlite at ~/.plecost/db/plecost.db",
-    ),
-    state_file: Path = typer.Option(Path("state/sync.json"), "--state-file", help="Committed sync state"),
+    state_dir: Path = typer.Option(Path("state"), "--state-dir", help="Committed state directory"),
     output_patch: Path = typer.Option(..., "--output-patch", help="Where to write the daily JSON patch"),
-    backfill_since: Optional[str] = typer.Option(
-        None, "--backfill-since",
-        help="ISO date (e.g. 2026-04-01): read the yearly NVD feeds from that date instead of the modified feed",
+    backfill_since: str | None = typer.Option(
+        None, "--backfill-since", help="ISO date: read every yearly NVD feed from that date"
     ),
     feed_base: str = typer.Option("https://nvd.nist.gov/feeds/json/cve/2.0", "--feed-base", hidden=True),
 ) -> None:
-    """Sync from the NVD JSON 2.0 data feeds (modified feed, or yearly feeds with --backfill-since). Fails on any error."""
-    import logging
-    import tempfile
-
-    from plecost_db.feeds import FeedError, sync_feeds
+    """Sync from the NVD JSON 2.0 data feeds. Fails on any error."""
+    from plecost_db import feeds
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
-    if not db_url:
-        db_path = Path.home() / ".plecost" / "db" / "plecost.db"
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        db_url = f"sqlite+aiosqlite:///{db_path}"
-
+    since = _parse_since(backfill_since)
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            summary = asyncio.run(sync_feeds(
-                db_url, state_file, output_patch, Path(tmp), feed_base, backfill_since,
-            ))
+            summary = asyncio.run(
+                feeds.sync(state_dir, output_patch, Path(tmp), feed_base, since, datetime.now(timezone.utc))
+            )
         except FeedError as e:
             console.print(f"[red]sync-feed failed: {e}[/red]")
             raise typer.Exit(1)
-    c = summary["counts"]
     console.print(
-        f"WordPress CVEs: {c['wordpress']} | mapped: {c['mapped']} "
-        f"(by description: {c['mapped_by_description']}) | unmapped: {c['unmapped']}"
+        f"mode={summary.mode} last_modified={summary.last_modified} budget_cut={summary.budget_cut} "
+        f"patch_bytes={summary.patch_bytes} counts={summary.counts}"
     )
-    if summary["unmapped_ids"]:
-        console.print("Unmapped: " + ", ".join(summary["unmapped_ids"]))
+
+
+@app.command("build-release")
+def build_release(
+    patch: Path = typer.Option(..., "--patch", help="Today's patch from sync-feed"),
+    state_dir: Path = typer.Option(Path("state"), "--state-dir"),
+    out_dir: Path = typer.Option(..., "--out-dir", help="Where to write the release artifacts"),
+    base_url: str = typer.Option(..., "--base-url", help="Public URL prefix of the release assets"),
+    keys_dir: Path = typer.Option(Path("keys"), "--keys-dir", help="Trusted public keys"),
+    previous_base: str | None = typer.Option(None, "--previous-base", help="Where the previous release lives (default: base-url)"),
+    mark_signed: bool = typer.Option(False, "--mark-signed", help="Record release_schema 2 in the next state"),
+) -> None:
+    """Build full.json, index.json and checksums from the previous release plus today's patch."""
+    from plecost_db import release
+
+    try:
+        result = release.build_release(
+            patch, state_dir, out_dir, base_url, keys_dir, previous_base or base_url, mark_signed
+        )
+    except ReleaseError as e:
+        console.print(f"[red]build-release failed: {e}[/red]")
+        raise typer.Exit(1)
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as fh:
+            fh.write(f"published_today={'true' if result.published_today else 'false'}\n")
+    console.print(result)
+
+
+@app.command("sign-index")
+def sign_index(index: Path = typer.Option(..., "--index", help="index.json to sign")) -> None:
+    """Write index.json.sig. The PKCS8 PEM comes from the PLECOST_DB_SIGNING_KEY environment variable."""
+    from plecost_db import release
+
+    pem = os.environ.get("PLECOST_DB_SIGNING_KEY", "")
+    if not pem.strip():
+        console.print("[red]PLECOST_DB_SIGNING_KEY is empty[/red]")
+        raise typer.Exit(1)
+    try:
+        sig = release.sign_index(index, pem.encode())
+    except ReleaseError as e:
+        console.print(f"[red]sign-index failed: {e}[/red]")
+        raise typer.Exit(1)
+    console.print(f"wrote {sig}")
+
+
+@app.command("verify-release")
+def verify_release(
+    out_dir: Path = typer.Option(..., "--out-dir"),
+    keys_dir: Path = typer.Option(Path("keys"), "--keys-dir"),
+) -> None:
+    """Verify signature, checksums and shas of a built release (env PLECOST_DB_VERIFY_KEY replaces the keys dir)."""
+    from plecost_db import release
+
+    try:
+        release.verify_release(out_dir, _load_keys(keys_dir))
+    except ReleaseError as e:
+        console.print(f"[red]verify-release failed: {e}[/red]")
+        raise typer.Exit(1)
+    console.print("[green]release verified[/green]")
 
 
 if __name__ == "__main__":

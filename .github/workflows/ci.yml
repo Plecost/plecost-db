@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Commit of Plecost/plecost that carries the signature-aware update_db (WP-H), used only by the consumer e2e.
+  # Pinned by commit SHA; set the real ref once the WP-H branch exists, then switch to a PyPI pin after release.
+  PLECOST_GIT_REF: "REPLACE_WITH_WP_H_COMMIT_SHA"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+      - name: Install (hash-locked)
+        run: uv sync --frozen --extra dev --python ${{ matrix.python }}
+      - name: Install plecost for the consumer e2e
+        run: |
+          test "$PLECOST_GIT_REF" != "REPLACE_WITH_WP_H_COMMIT_SHA" || { echo "set PLECOST_GIT_REF"; exit 1; }
+          uv pip install "plecost @ git+https://github.com/Plecost/plecost@${PLECOST_GIT_REF}"
+      - run: make check PYTHON=.venv/bin/python
