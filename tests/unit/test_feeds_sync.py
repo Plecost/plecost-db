@@ -85,7 +85,7 @@ def test_scan_filters_threshold_classifies_and_reports_top(tmp_path: Path) -> No
     found, top = feeds._scan(tmp_path / "f.json.gz", sha, datetime(2026, 12, 1))
     assert top == datetime(2026, 12, 18, 12)
     assert set(found) == {"CVE-1", "CVE-2", "CVE-3"}
-    assert found["CVE-1"].cve is not None and found["CVE-2"].cve is None and found["CVE-3"].rejected
+    assert found["CVE-1"].blob is not None and found["CVE-2"].blob is None and found["CVE-3"].rejected
 
 
 def test_scan_same_id_twice_newest_wins(tmp_path: Path) -> None:

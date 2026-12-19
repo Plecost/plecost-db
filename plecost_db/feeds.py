@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
+import pickle
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,7 +34,7 @@ log = logging.getLogger(__name__)
 @dataclass(slots=True)
 class _Entry:
     lm: datetime
-    cve: Cve | None                  # WordPress, not Rejected
+    blob: bytes | None               # WordPress, not Rejected: the pickled Cve, compressed (peak RSS in a backfill)
     rejected: bool
 
 
@@ -93,6 +95,13 @@ def _load_state(path: Path, allow_missing: bool) -> _State:
     )
 
 
+def _thaw(blob: bytes) -> Cve:
+    cve = pickle.loads(zlib.decompress(blob))  # our own bytes, never external input
+    if not isinstance(cve, Cve):
+        raise FeedError("internal: corrupt in-memory CVE")
+    return cve
+
+
 def _scan(path: Path, sha: str, threshold: datetime) -> tuple[dict[str, _Entry], datetime | None]:
     """Whole feed or nothing: the result is only returned once the sha256 has been verified."""
     found: dict[str, _Entry] = {}
@@ -104,7 +113,7 @@ def _scan(path: Path, sha: str, threshold: datetime) -> tuple[dict[str, _Entry],
         if lm <= threshold:
             continue
         rejected = cve.status == "Rejected"
-        keep = None if rejected or not nvd.is_wordpress(cve) else cve
+        keep = None if rejected or not nvd.is_wordpress(cve) else zlib.compress(pickle.dumps(cve))
         prev = found.get(cve.id)
         if prev is None or lm >= prev.lm:
             found[cve.id] = _Entry(lm, keep, rejected)
@@ -195,12 +204,12 @@ async def sync(
                 client, feed_base, MODIFIED, workdir, threshold, entries, meta if mode == "modified" else None
             )
 
-        wp = [(cid, e.cve) for cid, e in sorted(entries.items()) if e.cve is not None]
+        wp = [(cid, e.blob) for cid, e in sorted(entries.items()) if e.blob is not None]
         oracle = WpOrgOracle.load(state_dir / "wporg.json")
         slugs: set[str] = set()
         names: set[str] = set()
-        for _, cve in wp:
-            s, n = mapping.candidates(cve)
+        for _, blob in wp:
+            s, n = mapping.candidates(_thaw(blob))
             slugs |= s
             names |= n
         try:
@@ -209,8 +218,8 @@ async def sync(
             oracle.save(state_dir / "wporg.json")  # facts only: keep them even when the run fails
 
     groups: list[_Group] = []
-    for cid, cve in wp:
-        res = mapping.map_cve(cve, oracle)
+    for cid, blob in wp:
+        res = mapping.map_cve(_thaw(blob), oracle)
         size = sum(len(_compact(r)) + 1 for r in res.records) or len(cid)
         groups.append(_Group(entries[cid].lm, cid, res.records, False, res.reason, res.wp_component, size))
     for cid, e in entries.items():
