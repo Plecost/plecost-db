@@ -31,3 +31,6 @@ Graded against `truth.jsonl` (79 CVEs with a wordpress.org slug, 21 `none`) with
 - The 7 CVEs both miss are closed plugins (absent from wp.org search) and `b-pricing-table`.
 - The deterministic arm's two "wrong" answers (CVE-2026-8322 `wpdatatables`, CVE-2026-85004 `popup-maker-wp`) are both cases where the hand label is `none`; not re-verified.
 - Not measured yet: API cost/latency (no API key yet) and Haiku run through the API with a fixed prompt.
+
+## Production path (2026-12-19)
+`new_arm.py` replays the 100 inputs through `plecost_db/recover.py` (live wordpress.org search of the `search_terms`, live WPVulnerability) and gives the same answers as `det_arm.py`: correct=72 wrong=2 abstain_ok=19 missed=7 (same two wrong, CVE-2026-8322 and CVE-2026-85004). Cost of those 100 CVEs: 200 wordpress.org searches and about 410 distinct WPVulnerability requests.
