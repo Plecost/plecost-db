@@ -24,6 +24,8 @@ from plecost_db.model import Affected, Cve, CpeMatch, FeedError, FeedMeta, Versi
 _CHUNK = 1 << 20                 # 1 MiB reads
 _TRIM_AT = 4 << 20               # drop consumed text once this much is behind us
 _MAX_ELEMENT = 64 << 20          # one incomplete element may not buffer more than this
+_MAX_TAIL = 1024                 # bytes allowed after the vulnerabilities array (the closing "}" and whitespace)
+_MAX_DOWNLOAD = 256 << 20        # compressed bytes per feed; the largest real one (2026, 2026-12-19) is 57 MB, 4x margin
 _ATTEMPTS = 10                   # 1 try + 9 retries
 _SEVERITIES = frozenset({"CRITICAL", "HIGH", "MEDIUM", "LOW"})
 _ARRAY_START = re.compile(r'"vulnerabilities"\s*:\s*\[')
@@ -57,7 +59,11 @@ async def _stream_to(client: httpx.AsyncClient, url: str, dest: Path) -> None:
     async with client.stream("GET", url) as resp:
         resp.raise_for_status()
         with dest.open("wb") as fh:  # truncates a partial file left by a failed attempt
+            written = 0
             async for chunk in resp.aiter_bytes(_CHUNK):
+                written += len(chunk)
+                if written > _MAX_DOWNLOAD:
+                    raise FeedError(f"{url}: download larger than {_MAX_DOWNLOAD >> 20} MiB")
                 fh.write(chunk)
 
 
@@ -89,6 +95,9 @@ async def download(client: httpx.AsyncClient, base: str, name: str, dest: Path) 
     except httpx.HTTPError as exc:
         dest.unlink(missing_ok=True)
         raise FeedError(f"cannot download {url}: {exc!r}") from exc
+    except FeedError:  # over the size cap
+        dest.unlink(missing_ok=True)
+        raise
 
 
 def iter_feed(path: Path, expected_sha256: str) -> Iterator[Cve]:
@@ -166,8 +175,11 @@ def iter_feed(path: Path, expected_sha256: str) -> Iterator[Cve]:
                 del element
                 yield cve
 
-            while fill():  # hash and validate the tail
-                pass
+            while True:  # hash and validate the tail, bounded: anything past the closing "}" is garbage
+                if len(buf) - pos > _MAX_TAIL:
+                    raise FeedError(f"{path.name}: garbage after the vulnerabilities array")
+                if not fill():
+                    break
             if buf[pos:].strip() != "}":
                 raise FeedError(f"{path.name}: garbage after the vulnerabilities array")
     except (EOFError, OSError, zlib.error, UnicodeDecodeError) as exc:

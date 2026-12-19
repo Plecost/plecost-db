@@ -584,3 +584,21 @@ def test_reused_patch_ignores_extras(tmp_path: Path) -> None:
     assert (o / "patch-2026-12-19.json").read_bytes() == uploaded.read_bytes()
     ids = [r["cve_id"] for r in _json(o / "full.json")["upsert"]]  # type: ignore[union-attr]
     assert ids == ["CVE-1", "CVE-OLD"]
+
+
+@respx.mock
+def test_extra_bulk_additions_refused_unless_allowed(tmp_path: Path) -> None:
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
+    respx.get(url__regex=r".*/patch-[0-9-]+\.json$").mock(return_value=httpx.Response(404))
+    root = tmp_path / "bulk"
+    root.mkdir()
+    patch = write_patch(root / "p.json", "2026-12-19", [rec("CVE-1", "a")])
+    rows = [_wpv(f"CVE-2020-{1000 + i}", "b", kev=True, has_exploit=True) for i in range(60)]
+    extra = _extra(root / "wpv.json", rows)  # 60 new rows for 1 swept slug: over the limit
+    with pytest.raises(ReleaseError, match="allow-bulk-add"):
+        _build_extra(patch, root, extra)
+    release.build_release(patch, write_state(root / "state"), root / "out", BASE, write_keys(root / "keys"),
+                          BASE, False, NOW, extra=extra, allow_bulk_add=True)
+    full = _json(root / "out" / "full.json")["upsert"]  # type: ignore[index]
+    wpv = [r for r in full if r["cpe_vendor"] == "wpvulnerability"]  # type: ignore[union-attr]
+    assert len(wpv) == 60 and all(r["kev"] is False and r["has_exploit"] is False for r in wpv)

@@ -7,7 +7,7 @@ import httpx
 import pytest
 import respx
 
-from plecost_db import wporg
+from plecost_db import wporg, wpvuln
 from plecost_db.model import FeedError
 from plecost_db.wporg import WpOrgOracle, normalise
 
@@ -213,3 +213,12 @@ async def test_integration_prefetch_save_load_roundtrip_after_failed_run(tmp_pat
     before = path.read_bytes()
     loaded.save(path)
     assert path.read_bytes() == before
+
+
+@respx.mock
+async def test_oversized_response_is_a_feed_error_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wpvuln, "MAX_RESPONSE_BYTES", 50)
+    route = _plugin("big", False, {"pad": "x" * 200})
+    with pytest.raises(FeedError, match="larger than"):
+        await _run(WpOrgOracle(), {"big"})
+    assert route.call_count == 1

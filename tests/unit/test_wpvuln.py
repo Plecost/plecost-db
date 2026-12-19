@@ -320,3 +320,35 @@ def test_corrupt_state(tmp_path: Path) -> None:
     (tmp_path / "wpvuln.json").write_text("{nope", encoding="utf-8")
     with pytest.raises(FeedError, match="corrupt wpvuln state"):
         wpvuln._load_state(tmp_path)
+
+
+def test_merge_kev_never_comes_from_upstream_ssvc() -> None:
+    cand = [dict(r, kev=True, has_exploit=True) for r in to_records(_cf7(), "plugin", "contact-form-7")]
+    out, _ = merge({}, {"upsert": [], "delete": []}, _extra(cand))
+    assert len(out["upsert"]) == len(cand)
+    assert all(r["kev"] is False and r["has_exploit"] is False for r in out["upsert"])
+
+
+def test_merge_refuses_bulk_additions_unless_allowed() -> None:
+    rows = [dict(to_records(_cf7(), "plugin", "contact-form-7")[0], cve_id=f"CVE-2020-{1000 + i}") for i in range(60)]
+    with pytest.raises(FeedError, match="--allow-bulk-add"):  # 60 rows for 1 swept slug: limit is 50
+        merge({}, {"upsert": [], "delete": []}, _extra(rows))
+    out, counts = merge({}, {"upsert": [], "delete": []}, _extra(rows), allow_bulk_add=True)
+    assert counts["added"] == 60 and len(out["upsert"]) == 60
+    # the real bootstrap shape (0.44 rows per swept slug) passes: 466 rows over 1,056 slugs
+    swept = [["plugin", f"s{i}"] for i in range(1056)]
+    boot = [dict(rows[0], cve_id=f"CVE-2021-{i}", slug=f"s{i}") for i in range(466)]
+    _, counts = merge({}, {"upsert": [], "delete": []}, _extra(boot, swept))
+    assert counts["added"] == 466
+
+
+@respx.mock
+async def test_oversized_response_fails_the_slug(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wpvuln, "MAX_RESPONSE_BYTES", 100)
+    _state(tmp_path, {"contact-form-7": ["plugin", "2026-12-01"]})
+    route = respx.get("https://api.test/plugin/contact-form-7/").mock(
+        return_value=httpx.Response(200, json=_doc("plugin_contact-form-7.json"))
+    )
+    with pytest.raises(FeedError, match="1 of 1 slugs failed"):
+        await sync(tmp_path, tmp_path / "c.json", TODAY, "https://api.test")
+    assert route.call_count == 1  # over the cap is final, not retried

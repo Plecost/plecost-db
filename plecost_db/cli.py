@@ -116,6 +116,9 @@ def build_release(
     previous_base: str | None = typer.Option(None, "--previous-base", help="Where the previous release lives (default: base-url)"),
     mark_signed: bool = typer.Option(False, "--mark-signed", help="Record release_schema 2 in the next state"),
     extra: Path | None = typer.Option(None, "--extra", help="WPVulnerability candidate from sync-wpvuln to merge"),
+    allow_bulk_add: bool = typer.Option(
+        False, "--allow-bulk-add", help="Lift the cap on new WPVulnerability rows (first bootstrap only)"
+    ),
 ) -> None:
     """Build full.json, index.json and checksums from the previous release plus today's patch."""
     from plecost_db import release
@@ -123,7 +126,7 @@ def build_release(
     try:
         result = release.build_release(
             patch, state_dir, out_dir, base_url, keys_dir, previous_base or base_url, mark_signed,
-            extra=extra,
+            extra=extra, allow_bulk_add=allow_bulk_add,
         )
     except ReleaseError as e:
         console.print(f"[red]build-release failed: {e}[/red]")

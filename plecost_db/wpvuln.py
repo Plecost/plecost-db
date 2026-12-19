@@ -57,6 +57,13 @@ MAX_BYTES = 4 * 1024 * 1024  # stop sweeping once candidate rows reach this (pat
 # or tampered with: fail instead of signing it. Only checked with >= 50 existing rows (small samples are noisy).
 MAX_CHANGED_RATIO = 0.30
 MIN_CHANGE_BASE = 50
+# New rows are capped too: a tampered upstream can inject rows without changing or removing any existing one. The
+# first sweep after the 2002 backfill (tools/backfill-2002-2026-12-19.md) added 466 rows over 1,056 swept slugs
+# (0.44 per slug), so the limits are about 3x that: 2 rows per swept slug and 1,500 in absolute terms.
+# `--allow-bulk-add` lifts them for a deliberate bootstrap only.
+MAX_ADDED_PER_SLUG = 2
+MAX_ADDED_ABS = 1500
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # one API response (a plugin with hundreds of advisories is well below)
 _WAIT_MULTIPLIER = 1.0  # seconds; tests set it to 0
 _CHUNK = 16
 
@@ -315,6 +322,19 @@ class _Transient(Exception):
     pass
 
 
+async def fetch_capped(
+    client: httpx.AsyncClient, url: str, headers: Mapping[str, str], params: Mapping[str, str] | None = None,
+) -> tuple[int, bytes]:
+    """GET streaming the body; FeedError once it exceeds MAX_RESPONSE_BYTES (counted after decompression)."""
+    async with client.stream("GET", url, headers=headers, params=params) as resp:
+        body = bytearray()
+        async for chunk in resp.aiter_bytes():
+            body += chunk
+            if len(body) > MAX_RESPONSE_BYTES:
+                raise FeedError(f"{url}: response larger than {MAX_RESPONSE_BYTES} bytes")
+        return resp.status_code, bytes(body)
+
+
 async def _fetch(client: httpx.AsyncClient, api: str, software_type: str, slug: str) -> object:
     retrying = AsyncRetrying(
         stop=stop_after_attempt(ATTEMPTS),
@@ -326,13 +346,13 @@ async def _fetch(client: httpx.AsyncClient, api: str, software_type: str, slug: 
     try:
         async for attempt in retrying:
             with attempt:
-                resp = await client.get(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    raise _Transient(f"HTTP {resp.status_code}")
-                if resp.status_code != 200:
-                    raise FeedError(f"wpvulnerability: HTTP {resp.status_code} for {url}")
+                status, body = await fetch_capped(client, url, {"User-Agent": USER_AGENT, "Accept": "application/json"})
+                if status == 429 or status >= 500:
+                    raise _Transient(f"HTTP {status}")
+                if status != 200:
+                    raise FeedError(f"wpvulnerability: HTTP {status} for {url}")
                 try:
-                    return resp.json()
+                    return json.loads(body)
                 except ValueError as exc:
                     raise _Transient("non-JSON response") from exc
     except (_Transient, httpx.TransportError) as exc:
@@ -407,12 +427,13 @@ def _rows(doc: Mapping[str, object], name: str) -> list[Row]:
 
 def merge(
     table: Mapping[Key, Row], patch: Mapping[str, object], extra: Mapping[str, object],
-    rejected: Collection[str] = (),
+    rejected: Collection[str] = (), allow_bulk_add: bool = False,
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Fold a WPVulnerability candidate into today's NVD patch (table = materialised previous full, keyed
     (cve_id, slug)). Rules: NVD wins on any shared CVE id; unchanged rows are not re-published; WPV rows of
     swept slugs that vanished upstream are deleted unless the id has an NVD row; ids NVD rejected (`rejected`, plus
-    today's deletes) are never added and their existing WPV rows are deleted; output is sorted."""
+    today's deletes) are never added and their existing WPV rows are deleted; kev/has_exploit of WPV rows are forced False (KEV is NVD's); too many added rows refuse (see MAX_ADDED_*);
+    output is sorted."""
     nvd_rows = _rows(patch, "patch")
     raw_del = patch.get("delete", [])
     deletes = [d for d in raw_del if isinstance(d, str)] if isinstance(raw_del, list) else []
@@ -425,7 +446,10 @@ def merge(
     swept = {(str(t), str(s)) for t, s in (p for p in _list(extra.get("swept")) if len(p) == 2)}
     existing = {k: r for k, r in table.items() if r.get("cpe_vendor") == VENDOR and (str(r.get("software_type")), k[1]) in swept}
     wanted: set[Key] = set()
-    for row in _rows(extra, "extra"):
+    for raw_row in _rows(extra, "extra"):
+        # KEV only ever comes from the NVD feed's cisaExploitAdd (D1), and a CVE id with an NVD row blocks the WPV row
+        # above, so a WPV row is never KEV: upstream ssvc.kev (unsigned third-party data) is discarded.
+        row = {**raw_row, "kev": False, "has_exploit": False}
         key = (str(row.get("cve_id")), str(row.get("slug")))
         if row.get("cpe_vendor") != VENDOR or key[0] in blocked:
             counts["skipped_nvd"] += 1
@@ -442,6 +466,12 @@ def merge(
             else:
                 counts["changed"] += 1
             upserts[key] = row
+    limit = min(MAX_ADDED_ABS, max(MIN_CHANGE_BASE, MAX_ADDED_PER_SLUG * len(swept)))
+    if counts["added"] > limit and not allow_bulk_add:
+        raise FeedError(
+            f"wpvulnerability: {counts['added']} new rows for {len(swept)} swept slugs (limit {limit}): refusing "
+            "(a deliberate bootstrap needs --allow-bulk-add)"
+        )
     vanished = {k for k in existing if k not in wanted}
     gone = {k for k in vanished if k[0] not in nvd_ids and k[0] not in rej}
     if len(existing) >= MIN_CHANGE_BASE and (counts["changed"] + len(gone)) / len(existing) > MAX_CHANGED_RATIO:

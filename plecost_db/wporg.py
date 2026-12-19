@@ -32,6 +32,7 @@ import httpx
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from plecost_db.model import FeedError, SlugKind
+from plecost_db.wpvuln import fetch_capped
 
 USER_AGENT = "Plecost-db (github.com/Plecost/plecost-db)"
 RECHECK_DAYS = 30
@@ -141,16 +142,16 @@ async def _get(client: httpx.AsyncClient, path: str, params: dict[str, str]) -> 
     try:
         async for attempt in retrying:
             with attempt:
-                resp = await client.get(f"{_BASE}/{path}", params=params, headers={"User-Agent": USER_AGENT})
-                if resp.status_code not in (200, 404):
-                    raise _Transient(f"HTTP {resp.status_code} for {path}")
+                status, raw = await fetch_capped(client, f"{_BASE}/{path}", {"User-Agent": USER_AGENT}, params)
+                if status not in (200, 404):
+                    raise _Transient(f"HTTP {status} for {path}")
                 try:
-                    body = resp.json()
+                    body = json.loads(raw)
                 except ValueError as exc:
                     raise _Transient(f"non-JSON response for {path}") from exc
                 if not isinstance(body, dict):
                     raise _Transient(f"unexpected JSON for {path}")
-                return resp.status_code, body
+                return status, body
     except (_Transient, httpx.TransportError) as exc:
         raise FeedError(f"wordpress.org request failed after {ATTEMPTS} attempts: {exc}") from exc
     raise AssertionError("unreachable")  # pragma: no cover

@@ -320,6 +320,7 @@ def build_release(
     mark_signed: bool,
     now: datetime | None = None,
     extra: Path | None = None,
+    allow_bulk_add: bool = False,
 ) -> BuildResult:
     local_bytes = patch.read_bytes()
     today = _patch_date(_json_object(local_bytes, str(patch)))
@@ -355,7 +356,7 @@ def build_release(
         try:
             patch_doc, counts = wpvuln.merge(
                 table, patch_doc, _json_object(extra.read_bytes(), str(extra)),
-                [i for i in _as_list(state.get("rejected")) if isinstance(i, str)],
+                [i for i in _as_list(state.get("rejected")) if isinstance(i, str)], allow_bulk_add,
             )
         except FeedError as exc:
             raise ReleaseError(str(exc)) from exc

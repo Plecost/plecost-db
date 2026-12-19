@@ -36,6 +36,7 @@ def test_help_lists_wpvulnerability_commands_and_extra() -> None:
     assert "sync-wpvuln" in runner.invoke(app, ["--help"]).output
     assert "promote-wpvuln" in runner.invoke(app, ["--help"]).output
     assert "--extra" in runner.invoke(app, ["build-release", "--help"]).output
+    assert "--allow-bulk-add" in runner.invoke(app, ["build-release", "--help"]).output
     assert "epss" not in runner.invoke(app, ["--help"]).output.lower()
 
 

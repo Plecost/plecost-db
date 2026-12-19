@@ -377,3 +377,23 @@ async def test_integration_meta_download_iterate_with_real_wiring(tmp_path: Path
     got = list(nvd.iter_feed(dest, m.sha256))
     assert [c.id for c in got] == ["CVE-2026-0604", "CVE-2026-0674", "CVE-2026-60137", "CVE-2026-20805"]
     assert [nvd.is_wordpress(c) for c in got] == [True, True, True, False]
+
+
+def test_long_tail_after_array_fails_without_reading_it_all(tmp_path: Path) -> None:
+    elem = json.dumps({"cve": cve_obj(1)})
+    raw = f'{{"vulnerabilities": [{elem}]}}'.encode() + b"x" * (nvd._MAX_TAIL + 10)
+    feed = tmp_path / "f.json.gz"
+    feed.write_bytes(gzip.compress(raw))
+    with pytest.raises(FeedError, match="garbage"):
+        list(nvd.iter_feed(feed, hashlib.sha256(raw).hexdigest()))
+
+
+@respx.mock
+async def test_download_over_cap_fails_and_leaves_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nvd, "_MAX_DOWNLOAD", 100)
+    dest = tmp_path / "f.json.gz"
+    respx.get(f"{BASE}/f.json.gz").mock(return_value=httpx.Response(200, content=b"x" * 101))
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(FeedError, match="larger than"):
+            await nvd.download(client, BASE, "f", dest)
+    assert not dest.exists()
