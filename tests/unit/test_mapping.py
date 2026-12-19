@@ -1,0 +1,488 @@
+"""WP-B: pure CVE mapping. Legacy cases ported from tests/unit/test_feeds.py at commit 9e184e9."""
+from __future__ import annotations
+
+import inspect
+import re
+
+import pytest
+
+from plecost_db import mapping
+from plecost_db.mapping import (
+    UNMAPPED_REASONS, _add, _hull, _R, _Target, _validate, candidates, map_cve, slug_from_refs, version_bounds,
+)
+from plecost_db.model import Affected, Cve, CpeMatch, MapResult, SlugKind, VersionSpec
+
+WORDFENCE = (
+    "The WPvivid Backup plugin for WordPress is vulnerable to Cross-Site Request Forgery in all "
+    "versions up to, and including, 2.2.53. This is due to missing nonce validation."
+)
+PATCHSTACK = (
+    "Missing Authorization vulnerability in GiveWP Seamless Donations allows exploiting "
+    "incorrectly configured access control. This issue affects Seamless Donations: from n/a through 5.3."
+)
+WPSCAN = "The Activity WordPress plugin before 8.0.2 does not sanitise a parameter, leading to XSS"
+WP_ORG = "https://wordpress.org/plugins/"
+
+
+class FakeOracle:
+    def __init__(self, kinds: dict[str, SlugKind] | None = None, names: dict[str, str] | None = None) -> None:
+        self.kinds = kinds or {}
+        self.names = names or {}
+
+    def kind(self, slug: str) -> SlugKind:
+        return self.kinds.get(slug, "unknown")
+
+    def by_name(self, name: str) -> str | None:
+        return self.names.get(name)
+
+
+def cve(
+    desc: str = "", refs: tuple[str, ...] = (), *, id: str = "CVE-2026-1", affected: tuple[Affected, ...] = (),
+    cpe: tuple[CpeMatch, ...] = (), kev: bool = False, status: str = "Analyzed", score: float | None = None,
+    severity: str = "MEDIUM", published: str = "2026-12-01T10:00:00.000",
+) -> Cve:
+    return Cve(id, "src", published, "2026-12-02T10:00:00.000", status, desc, refs, score, severity,
+               affected, cpe, kev)
+
+
+def aff(product: str = "Foo", *versions: VersionSpec, vendor: str = "Acme", url: str = "", pkg: str = "",
+        source: str = "cna") -> Affected:
+    return Affected(source, vendor, product, url, pkg, "unaffected", tuple(versions))
+
+
+def vs(version: str = "0", lt: str | None = None, lte: str | None = None, status: str = "affected") -> VersionSpec:
+    return VersionSpec(version, lt, lte, status)
+
+
+def cpe(product: str, *, vendor: str = "v", target: str = "wordpress", ver: str = "*",
+        si: str | None = None, se: str | None = None, ei: str | None = None, ee: str | None = None) -> CpeMatch:
+    return CpeMatch(f"cpe:2.3:a:{vendor}:{product}:{ver}:*:*:*:*:{target}:*:*", si, se, ei, ee)
+
+
+def one(res: MapResult):  # type: ignore[no-untyped-def]  # tests are outside mypy
+    assert res.reason == "" and len(res.records) == 1, res
+    return res.records[0]
+
+
+def bounds(rec) -> tuple[str | None, ...]:  # type: ignore[no-untyped-def]
+    return (rec["version_start_incl"], rec["version_start_excl"], rec["version_end_incl"], rec["version_end_excl"])
+
+
+# ---------------------------------------------------------------- legacy ports
+
+def test_wordfence_style_record_maps() -> None:
+    c = cve(WORDFENCE, ("https://plugins.trac.wordpress.org/browser/wpvivid-backuprestore/tags/0.9/x.php#L1",),
+            score=6.5, severity="MEDIUM")
+    rec = one(map_cve(c, FakeOracle()))
+    assert rec["slug"] == "wpvivid-backuprestore" and rec["software_type"] == "plugin"
+    assert rec["version_end_incl"] == "2.2.53" and rec["version_end_excl"] is None
+    assert rec["cvss_score"] == 6.5 and rec["severity"] == "MEDIUM"
+    assert rec["cpe_vendor"] == "nvd-reference" and rec["cpe_product"] == "wpvivid-backuprestore"
+
+
+def test_patchstack_style_record_maps_theme_from_ref() -> None:
+    c = cve(PATCHSTACK, ("https://patchstack.com/database/wordpress/theme/some-theme/vulnerability/x",))
+    rec = one(map_cve(c, FakeOracle()))
+    assert (rec["slug"], rec["software_type"], rec["version_end_incl"]) == ("some-theme", "theme", "5.3")
+    assert rec["version_start_incl"] is None
+
+
+def test_core_record() -> None:
+    rec = one(map_cve(cve("WordPress before 6.4.2 allows XSS."), FakeOracle()))
+    assert (rec["slug"], rec["software_type"], rec["version_end_excl"]) == ("wordpress", "core", "6.4.2")
+    assert rec["title"].startswith("WordPress Core")
+
+
+@pytest.mark.parametrize("desc,key,val", [
+    ("affects versions before 1.2.3", "version_end_excl", "1.2.3"),
+    ("prior to 2.0", "version_end_excl", "2.0"),
+    ("Plugin <= 4.5.6 XSS", "version_end_incl", "4.5.6"),
+    ("Plugin < 4.5.6 XSS", "version_end_excl", "4.5.6"),
+    ("from 1.0 through 2.0.", "version_end_incl", "2.0"),
+])
+def test_version_patterns(desc: str, key: str, val: str) -> None:
+    b = version_bounds(desc)
+    assert b is not None and b[key] == val
+
+
+def test_range_with_start() -> None:
+    b = version_bounds("from 1.0 through 2.0")
+    assert b is not None and b["version_start_incl"] == "1.0"
+
+
+def test_ambiguous_or_missing_version_is_unmapped() -> None:
+    assert version_bounds("before 1.2 and also before 3.4") is None
+    res = map_cve(cve("A plugin for WordPress has XSS.", (WP_ORG + "foo/",)), FakeOracle())
+    assert res.records == () and res.reason == "no-version" and res.wp_component
+
+
+def test_no_slug_is_unmapped() -> None:
+    res = map_cve(cve("A plugin for WordPress is vulnerable up to 1.0", ("https://example.com/x",)), FakeOracle())
+    assert res.records == () and res.reason == "no-slug" and res.wp_component
+
+
+def test_slug_refs() -> None:
+    assert slug_from_refs(["https://wordpress.org/plugins/akismet/#developers"]) == ("akismet", "plugin")
+    assert slug_from_refs(["https://themes.trac.wordpress.org/browser/twentytwenty/1.0/x"]) == ("twentytwenty", "theme")
+    assert slug_from_refs(["https://plugins.trac.wordpress.org/changeset/3012345/foo-bar/trunk/a.php"]) == ("foo-bar", "plugin")
+    assert slug_from_refs(["https://wordpress.org/plugins/browse/"]) is None
+    assert slug_from_refs(["https://example.com"]) is None
+
+
+# ------------------------------------------------- G-005 / G2-018 / G2-019 / G2-020
+
+def test_dedup_higher_confidence_wins_and_ranges_merge() -> None:  # G-005, G2-018
+    targets: dict[str, _Target] = {}
+    _add(targets, _Target("foo", "plugin", 0.9, "nvd-reference", "foo", [_R(ei="1.0")]))
+    _add(targets, _Target("foo", "plugin", 1.0, "v", "p", [_R(ei="2.0")]))
+    _add(targets, _Target("foo", "plugin", 0.8, "late", "late", [_R(ei="3.0")]))
+    assert len(targets) == 1 and targets["foo"].conf == 1.0 and targets["foo"].vendor == "v"
+    assert [r.ei for r in targets["foo"].ranges] == ["1.0", "2.0", "3.0"]
+
+
+def test_one_record_per_cve_slug() -> None:  # G2-018
+    c = cve(cpe=(cpe("foo", ei="1.0"), cpe("foo", ei="2.0"), cpe("foo", ei="2.0")))
+    rec = one(map_cve(c, FakeOracle({"foo": "plugin"})))
+    assert rec["version_end_incl"] == "2.0" and rec["match_confidence"] == 0.95
+
+
+def test_kev_comes_from_feed_record() -> None:  # G2-019
+    o = FakeOracle()
+    refs = (WP_ORG + "foo/",)
+    yes = one(map_cve(cve("before 1.0", refs, kev=True), o))
+    no = one(map_cve(cve("before 1.0", refs), o))
+    assert (yes["has_exploit"], yes["kev"]) == (True, True) and (no["has_exploit"], no["kev"]) == (False, False)
+
+
+def test_naive_timestamps_and_no_clock() -> None:  # G2-020
+    rec = one(map_cve(cve("before 1.0", (WP_ORG + "foo/",), published="2026-12-01T10:00:00.000"), FakeOracle()))
+    assert rec["published_at"] == "2026-12-01"
+    src = inspect.getsource(mapping)
+    assert "import datetime" not in src and "from datetime" not in src and "httpx" not in src and "open(" not in src
+
+
+# --------------------------------------------------------------- slug and type
+
+def test_rejected() -> None:
+    res = map_cve(cve("before 1.0", (WP_ORG + "foo/",), status="Rejected"), FakeOracle())
+    assert res == MapResult((), "rejected", False)
+
+
+def test_core_by_cpe_keeps_real_vendor_and_hulls_ranges() -> None:  # CVE-2026-60137
+    ms = tuple(cpe("wordpress", vendor="wordpress", target="*", si=a, ee=b)
+               for a, b in (("6.8", "6.8.6"), ("6.9", "6.9.2"), ("7.0", "7.0.2")))
+    rec = one(map_cve(cve(cpe=ms), FakeOracle()))
+    assert rec["slug"] == "wordpress" and rec["software_type"] == "core"
+    assert bounds(rec) == ("6.8", None, None, "7.0.2")
+    assert (rec["cpe_vendor"], rec["cpe_product"], rec["match_confidence"]) == ("wordpress", "wordpress", 0.95)
+
+
+def test_core_by_single_cpe_full_confidence() -> None:
+    rec = one(map_cve(cve(cpe=(cpe("wordpress", vendor="wordpress", ee="6.4.2"),)), FakeOracle()))
+    assert rec["match_confidence"] == 1.0 and rec["version_end_excl"] == "6.4.2"
+
+
+def test_core_by_affected_vendor_and_product() -> None:
+    c = cve(affected=(aff("WordPress", vs("0", lt="6.5.1"), vendor="WordPress"),))
+    rec = one(map_cve(c, FakeOracle()))
+    assert (rec["slug"], rec["software_type"], rec["version_end_excl"]) == ("wordpress", "core", "6.5.1")
+
+
+def test_core_by_description_not_when_plugin_wording() -> None:
+    res = map_cve(cve("The Foo plugin for WordPress through 1.0 is vulnerable"), FakeOracle())
+    assert res.records == ()
+
+
+def test_cpe_canonical_confirmed_on_wporg() -> None:  # CVE-2026-22850
+    c = cve(cpe=(cpe("koko_analytics", ee="1.2"),))
+    rec = one(map_cve(c, FakeOracle({"koko-analytics": "plugin"})))
+    assert (rec["slug"], rec["match_confidence"], rec["cpe_product"]) == ("koko-analytics", 1.0, "koko_analytics")
+
+
+def test_cpe_canonical_absent_falls_to_reference_slug() -> None:  # CVE-2026-28554
+    c = cve(refs=(WP_ORG + "wpforo/",), cpe=(cpe("wpforo_forum", ee="3.0"),))
+    rec = one(map_cve(c, FakeOracle({"wpforo-forum": "absent", "wpforo": "plugin"})))
+    assert rec["slug"] == "wpforo" and rec["match_confidence"] == 0.95
+
+
+def test_cpe_canonical_unknown_without_other_slug_is_unmapped() -> None:
+    res = map_cve(cve(cpe=(cpe("zzz", ee="1"),)), FakeOracle())
+    assert res.records == () and res.reason == "no-slug" and res.wp_component
+
+
+def test_cpe_other_target_sw_ignored() -> None:
+    res = map_cve(cve(cpe=(cpe("pelican", target="python", ee="1"),)), FakeOracle({"pelican": "plugin"}))
+    assert res.records == () and res.reason == "not-wp-component"
+
+
+def test_cpe_prerelease_skipped() -> None:
+    m = CpeMatch("cpe:2.3:a:v:foo:1.0:beta1:*:*:*:wordpress:*:*", None, None, None, None)
+    assert map_cve(cve(cpe=(m,)), FakeOracle({"foo": "plugin"})).records == ()
+
+
+def test_cpe_exact_version_in_criteria() -> None:
+    rec = one(map_cve(cve(cpe=(cpe("foo", ver="1.2.3"),)), FakeOracle({"foo": "plugin"})))
+    assert bounds(rec) == ("1.2.3", None, "1.2.3", None)
+
+
+def test_two_cpe_products_map_separately() -> None:
+    c = cve(cpe=(cpe("aaa", ee="1.0"), cpe("bbb", ee="2.0")), refs=(WP_ORG + "aaa/",))
+    res = map_cve(c, FakeOracle({"aaa": "plugin", "bbb": "plugin"}))
+    assert [(r["slug"], r["version_end_excl"]) for r in res.records] == [("aaa", "1.0"), ("bbb", "2.0")]
+
+
+def test_package_name_confirmed_vs_premium() -> None:
+    a = aff("Seamless Donations", vs("n/a", lte="5.3"), url="https://wordpress.org/plugins/seamless-donations/",
+            pkg="seamless-donations")
+    ok = one(map_cve(cve(affected=(a,)), FakeOracle({"seamless-donations": "plugin"})))
+    assert (ok["slug"], ok["match_confidence"], ok["cpe_vendor"]) == ("seamless-donations", 0.95, "nvd-affected")
+    assert ok["version_end_incl"] == "5.3"
+    premium = one(map_cve(cve(affected=(a,)), FakeOracle()))
+    assert premium["match_confidence"] == 0.9
+
+
+def test_package_name_validated() -> None:
+    a = aff("X", vs("0", lt="2"), url="https://wordpress.org/plugins/x/", pkg="Bad Name!")
+    assert map_cve(cve(affected=(a,)), FakeOracle()).records == ()
+
+
+def test_package_name_needs_wporg_collection_url() -> None:
+    a = aff("X", vs("0", lt="2"), url="https://packagist.org/x", pkg="x")
+    res = map_cve(cve(affected=(a,)), FakeOracle())
+    assert res.records == () and res.reason == "premium-unresolved" and not res.wp_component or res.reason
+
+
+def test_oracle_overrides_type() -> None:  # CVE-2026-136076: theme listed under /plugins
+    a = aff("Astra", vs("0", lt="4.0"), url="https://wordpress.org/plugins/astra/", pkg="astra")
+    assert one(map_cve(cve(affected=(a,)), FakeOracle({"astra": "theme"})))["software_type"] == "theme"
+    assert one(map_cve(cve(affected=(a,)), FakeOracle({"astra": "both"})))["software_type"] == "plugin"
+    t = one(map_cve(cve("before 1.0", ("https://wordpress.org/themes/zed/",)), FakeOracle({"zed": "plugin"})))
+    assert t["software_type"] == "plugin"
+
+
+def test_description_wording_refines_shared_url_type() -> None:
+    c = cve("The Foo theme for WordPress before 1.0", ("https://plugins.trac.wordpress.org/browser/foo/x",))
+    assert one(map_cve(c, FakeOracle()))["software_type"] == "theme"
+
+
+def test_name_tier_disabled_by_default() -> None:
+    assert mapping.NAME_TIER_ENABLED is False
+    c = cve(WORDFENCE)
+    assert candidates(c)[1] == frozenset()
+    res = map_cve(c, FakeOracle(names={"WPvivid Backup": "wpvivid-backuprestore"}))
+    assert res.records == () and res.reason == "premium-unresolved"
+
+
+def test_name_tier_wordfence_and_confidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mapping, "NAME_TIER_ENABLED", True)
+    c = cve(WORDFENCE)
+    assert candidates(c)[1] == frozenset({"WPvivid Backup"})
+    rec = one(map_cve(c, FakeOracle({"wpvivid-backuprestore": "plugin"}, {"WPvivid Backup": "wpvivid-backuprestore"})))
+    assert (rec["slug"], rec["match_confidence"], rec["cpe_vendor"]) == ("wpvivid-backuprestore", 0.8, "wporg-name")
+
+
+def test_name_tier_affected_product_and_wpscan(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mapping, "NAME_TIER_ENABLED", True)
+    a = aff("Some Plugin", vs("0", lte="1.5"))
+    rec = one(map_cve(cve("x", affected=(a,)), FakeOracle(names={"Some Plugin": "some-plugin"})))
+    assert rec["slug"] == "some-plugin" and rec["version_end_incl"] == "1.5"
+    rec = one(map_cve(cve(WPSCAN), FakeOracle({"activity": "plugin"}, {"Activity": "activity"})))
+    assert rec["slug"] == "activity" and rec["version_end_excl"] == "8.0.2"
+
+
+def test_name_tier_miss_is_premium_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mapping, "NAME_TIER_ENABLED", True)
+    res = map_cve(cve("The WPBakery plugin for WordPress through 7.0 is bad"), FakeOracle())
+    assert res.reason == "premium-unresolved" and res.wp_component
+
+
+def test_not_wp_component() -> None:
+    res = map_cve(cve("Pelican allows XSS through 4.0", ("https://example.com/pelican",)), FakeOracle())
+    assert res == MapResult((), "not-wp-component", False)
+
+
+def test_reasons_are_declared() -> None:
+    assert {"no-slug", "no-version", "premium-unresolved", "not-wp-component", "rejected", "bad-version"} == UNMAPPED_REASONS
+
+
+# ----------------------------------------------------------------- versions
+
+REF = (WP_ORG + "foo/",)
+
+
+def structured(*versions: VersionSpec, desc: str = "", **kw: str) -> Cve:
+    return cve(desc, REF, affected=(aff("Foo", *versions, **kw),))
+
+
+@pytest.mark.parametrize("spec,expected", [
+    (vs("n/a", lte="< 1.6"), (None, None, None, "1.6")),                       # operator in string wins
+    (vs("0", lte="<= 3.5.6.1"), (None, None, "3.5.6.1", None)),
+    (vs(">= 2.3.7, < 5.8.1"), ("2.3.7", None, None, "5.8.1")),
+    (vs("> 2.0", lte="3.0"), (None, "2.0", "3.0", None)),
+    (vs("1.2", lt="2.0"), ("1.2", None, None, "2.0")),
+    (vs("0", lt="2.8.6"), (None, None, None, "2.8.6")),
+    (vs("1.0", lt="*"), ("1.0", None, None, None)),                              # "*" = unbounded
+    (vs("2.17.0.3"), (None, None, "2.17.0.3", None)),                            # exact single version
+])
+def test_structured_ranges(spec: VersionSpec, expected: tuple[str | None, ...]) -> None:
+    assert bounds(one(map_cve(structured(spec), FakeOracle()))) == expected
+
+
+def test_unaffected_entry_gives_end_excl() -> None:
+    c = structured(vs("1.0"), vs("2.5", status="unaffected"), vs("1.0", lt="2.5"))
+    assert bounds(one(map_cve(c, FakeOracle())))[3] == "2.5"
+    c = structured(vs("1.0", lt="*"), vs("3.1", status="unaffected"))
+    assert bounds(one(map_cve(c, FakeOracle()))) == ("1.0", None, None, "3.1")
+
+
+def test_cna_preferred_over_adp() -> None:
+    c = cve("", REF, affected=(aff("Foo", vs("n/a"), source="adp:vulncheck"), aff("Foo", vs("0", lt="2.0"))))
+    assert bounds(one(map_cve(c, FakeOracle())))[3] == "2.0"
+
+
+def test_wider_range_wins_structured_vs_description() -> None:
+    c = structured(vs("0", lt="1.3.0"), desc="affects Foo through 1.3.0")
+    assert bounds(one(map_cve(c, FakeOracle()))) == (None, None, "1.3.0", None)  # inclusive beats exclusive
+    c = structured(vs("0", lte="1.3.0"), desc="affects Foo before 1.4")
+    assert bounds(one(map_cve(c, FakeOracle()))) == (None, None, None, "1.4")
+
+
+def test_structured_fixes_ambiguous_description() -> None:  # CVE-2026-147805
+    a = aff("Amelia", vs("0", lt="2.4.11"), url="https://wordpress.org/plugins/ameliabooking/", pkg="ameliabooking")
+    c = cve("Lite before 2.4.11 and Pro before 9.9", affected=(a,))
+    assert bounds(one(map_cve(c, FakeOracle({"ameliabooking": "plugin"})))) == (None, None, None, "2.4.11")
+
+
+def test_pep440_ordering_in_hull() -> None:
+    assert _hull([_R(ei="1.9"), _R(ei="1.10")]).ei == "1.10"
+    assert _hull([_R(si="1.10"), _R(si="1.9")]).si == "1.9"
+    assert _hull([_R(ei="1.0"), _R(ee="1.0")]).ei == "1.0"
+    assert _hull([_R(ee="1.0"), _R(ei="1.0")]).ei == "1.0"
+    assert _hull([_R(se="1.0"), _R(si="1.0")]).si == "1.0"
+    assert _hull([_R(si="1.0", ee="2.0"), _R(si="3.0")]) == _R(si="1.0")  # unbounded wins
+
+
+def test_hull_confidence_penalty() -> None:
+    c = cve(cpe=(cpe("foo", ee="1.0"), cpe("foo", si="2.0", ee="3.0")))
+    rec = one(map_cve(c, FakeOracle({"foo": "plugin"})))
+    assert bounds(rec) == (None, None, None, "3.0") and rec["match_confidence"] == 0.95
+    assert map_cve(c, FakeOracle()).records == ()
+
+
+def test_no_bound_not_emitted() -> None:
+    res = map_cve(structured(vs("n/a")), FakeOracle())
+    assert res.records == () and res.reason == "no-version" and res.wp_component
+    assert map_cve(cve(cpe=(cpe("foo"),)), FakeOracle({"foo": "plugin"})).reason == "no-version"
+
+
+def test_bad_version() -> None:
+    res = map_cve(structured(vs("0", lt="not a version")), FakeOracle())
+    assert res.records == () and res.reason == "bad-version"
+    assert map_cve(cve(cpe=(cpe("foo", ee="x.y"),)), FakeOracle({"foo": "plugin"})).reason == "bad-version"
+
+
+def test_validate_mirrors_consumer() -> None:
+    rec = one(map_cve(cve("before 1.0", REF), FakeOracle()))
+    assert _validate(rec)
+    assert not _validate({**rec, "slug": ""})
+    assert not _validate({**rec, "severity": "NONE"})
+    assert not _validate({**rec, "version_end_excl": "zz"})
+
+
+# --------------------------------------------------------------------- text
+
+def test_text_fields() -> None:
+    d = WORDFENCE + "  \n extra   spaces."
+    rec = one(map_cve(cve(d, ("https://plugins.trac.wordpress.org/browser/wpvivid/x",),
+                          affected=(aff("WPvivid", vs("0", lte="2.2.53")),)), FakeOracle()))
+    assert rec["title"] == "WPvivid <= 2.2.53 - Cross-Site Request Forgery"
+    assert rec["remediation"] == "Update WPvivid to a version newer than 2.2.53."
+    assert not rec["description"].endswith(".") and "  " not in rec["description"] and "\n" not in rec["description"]
+
+
+def test_title_patchstack_range_and_remediation_excl() -> None:
+    d = "Cross Site Scripting (XSS) vulnerability in Foo allows x."
+    a = aff("Foo", vs("1.0", lt="2.0"))
+    rec = one(map_cve(cve(d, REF, affected=(a,)), FakeOracle()))
+    assert rec["title"] == "Foo 1.0 - 2.0 - Cross Site Scripting (XSS)"
+    assert rec["remediation"] == "Update Foo to version 2.0 or later."
+
+
+def test_title_wpscan_class_and_fallback() -> None:
+    rec = one(map_cve(cve(WPSCAN, (WP_ORG + "activity/",)), FakeOracle()))
+    assert rec["title"] == "Activity < 8.0.2 - does not sanitise a parameter, leading to XSS"
+    rec = one(map_cve(cve("affects through 1.0", REF), FakeOracle()))
+    assert rec["title"] == "foo <= 1.0" and rec["remediation"].startswith("Update Foo".replace("Foo", "foo"))
+
+
+def test_generic_remediation_without_end() -> None:
+    rec = one(map_cve(structured(vs("1.0", lt="*")), FakeOracle()))
+    assert rec["remediation"] == "Update the plugin/theme to the latest version."
+
+
+def test_title_length_bound_and_no_cve_id() -> None:
+    long = "Foo " + "very " * 80 + "bad"
+    d = f"{long} CVE-2026-9 vulnerability in Foo allows x"
+    rec = one(map_cve(cve(d, REF, id="CVE-2026-55", affected=(aff("Foo CVE-2026-77", vs("0", lt="2")),)), FakeOracle()))
+    assert len(rec["title"]) <= 160 and rec["title"].endswith("...")
+    assert not re.search(r"CVE-\d", rec["title"])
+    assert not rec["title"][:-3].endswith(" ")
+
+
+def test_description_capped_and_misc_fields() -> None:
+    rec = one(map_cve(cve("x" * 3000 + " before 1.0", REF, score=7.5, severity="HIGH"), FakeOracle()))
+    assert len(rec["description"]) <= 2000
+    c = cve("before 1.0", REF, severity="NONE")
+    assert one(map_cve(c, FakeOracle()))["severity"] == "MEDIUM"
+    r = one(map_cve(cve("before 1.0", REF + ("https://a/b",), score=7.5, severity="HIGH"), FakeOracle()))
+    assert (r["cvss_score"], r["severity"], r["references"], r["published_at"]) == (
+        7.5, "HIGH", [WP_ORG + "foo/", "https://a/b"], "2026-12-01")
+
+
+def test_never_confidence_half_and_rounded() -> None:
+    for c, o in [(cve("before 1.0", REF), FakeOracle()), (cve("before 1.0", REF), FakeOracle({"foo": "plugin"})),
+                 (cve(cpe=(cpe("foo", ee="1"), cpe("foo", ee="2"))), FakeOracle({"foo": "plugin"}))]:
+        conf = one(map_cve(c, o))["match_confidence"]
+        assert conf != 0.5 and conf == round(conf, 2)
+
+
+def test_deterministic() -> None:
+    c = cve(cpe=(cpe("bbb", ee="1"), cpe("aaa", ee="1")))
+    o = FakeOracle({"aaa": "plugin", "bbb": "plugin"})
+    assert map_cve(c, o) == map_cve(c, o)
+    assert [r["slug"] for r in map_cve(c, o).records] == ["aaa", "bbb"]
+
+
+def test_candidates() -> None:
+    a = aff("X", vs("0", lt="1"), url="https://wordpress.org/plugins/pkg-slug/", pkg="pkg-slug")
+    c = cve(refs=(WP_ORG + "ref-slug/",), affected=(a,), cpe=(cpe("wp_forum"), cpe("x", target="python")))
+    assert candidates(c) == (frozenset({"pkg-slug", "ref-slug", "wp-forum"}), frozenset())
+
+
+# ------------------------------------------------- real NVD fixtures (parse_cve -> map_cve)
+
+def _fixture(name: str) -> Cve:
+    import json
+    from pathlib import Path
+
+    from plecost_db.nvd import parse_cve
+
+    return parse_cve(json.loads((Path(__file__).parents[1] / "fixtures" / "nvd" / f"{name}.json").read_text()))
+
+
+@pytest.mark.parametrize("name", ["wordfence", "patchstack", "cpe", "kev"])
+def test_real_fixtures_map_or_fail_with_declared_reason(name: str) -> None:
+    c = _fixture(name)
+    oracle = FakeOracle({s: "plugin" for s in candidates(c)[0]})
+    res = map_cve(c, oracle)
+    assert res.reason == "" or res.reason in UNMAPPED_REASONS
+    for rec in res.records:
+        assert _validate(rec) and rec["cve_id"] == c.id and not re.search(r"CVE-\d", rec["title"])
+        assert any(b for b in bounds(rec))
+
+
+def test_real_kev_fixture_sets_flags() -> None:
+    c = _fixture("kev")
+    assert c.in_kev
+    res = map_cve(c, FakeOracle({s: "plugin" for s in candidates(c)[0]}))
+    assert all(r["kev"] and r["has_exploit"] for r in res.records)
