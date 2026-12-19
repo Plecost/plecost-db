@@ -71,6 +71,22 @@ def test_parse_cpe_and_kev_record() -> None:
     assert k.in_kev and not nvd.is_wordpress(k)
 
 
+def test_exploit_refs_tag_scheme_dedup_cap() -> None:
+    obj = cve_obj(1)
+    ex = [f"https://x.test/{i}" for i in range(7)]
+    obj["references"] = [
+        {"url": ex[0], "tags": ["Exploit", "Third Party Advisory"]},
+        {"url": ex[0], "tags": ["Exploit"]},
+        {"url": "ftp://x.test/e", "tags": ["Exploit"]},
+        {"url": "https://x.test/patch", "tags": ["Patch"]},
+        {"url": "https://x.test/untagged"},
+        {"url": "https://x.test/badtags", "tags": "Exploit"},
+        *({"url": u, "tags": ["Exploit"]} for u in ex[1:]),
+    ]
+    assert nvd.parse_cve(obj).exploit_refs == tuple(ex[:5])
+    assert nvd.parse_cve(cve_obj(2)).exploit_refs == ()
+
+
 @pytest.mark.parametrize("missing", ["id", "lastModified", "vulnStatus"])
 def test_parse_missing_required_raises(missing: str) -> None:
     obj = cve_obj(1)

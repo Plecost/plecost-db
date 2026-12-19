@@ -38,11 +38,11 @@ class FakeOracle:
 
 def cve(
     desc: str = "", refs: tuple[str, ...] = (), *, id: str = "CVE-2026-1", affected: tuple[Affected, ...] = (),
-    cpe: tuple[CpeMatch, ...] = (), kev: bool = False, status: str = "Analyzed", score: float | None = None,
+    cpe: tuple[CpeMatch, ...] = (), kev: bool = False, exploits: tuple[str, ...] = (), status: str = "Analyzed", score: float | None = None,
     severity: str = "MEDIUM", published: str = "2026-12-01T10:00:00.000",
 ) -> Cve:
     return Cve(id, "src", published, "2026-12-02T10:00:00.000", status, desc, refs, score, severity,
-               affected, cpe, kev)
+               affected, cpe, kev, exploits)
 
 
 def aff(product: str = "Foo", *versions: VersionSpec, vendor: str = "Acme", url: str = "", pkg: str = "",
@@ -138,6 +138,15 @@ def test_dedup_higher_confidence_wins_and_ranges_merge() -> None:  # G-005, G2-0
     _add(targets, _Target("foo", "plugin", 0.8, "late", "late", [_R(ei="3.0")]))
     assert len(targets) == 1 and targets["foo"].conf == 1.0 and targets["foo"].vendor == "v"
     assert [r.ei for r in targets["foo"].ranges] == ["1.0", "2.0", "3.0"]
+
+
+def test_exploit_refs_in_record_but_has_exploit_stays_kev_only() -> None:  # decision D1
+    o = FakeOracle()
+    refs = (WP_ORG + "foo/",)
+    with_x = one(map_cve(cve("before 1.0", refs, exploits=("https://x.test/e",)), o))
+    without = one(map_cve(cve("before 1.0", refs), o))
+    assert with_x["exploit_refs"] == ["https://x.test/e"] and without["exploit_refs"] == []
+    assert not with_x["has_exploit"] and not with_x["kev"]
 
 
 def test_one_record_per_cve_slug() -> None:  # G2-018

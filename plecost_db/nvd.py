@@ -264,6 +264,18 @@ def _cvss(cve: dict[str, object]) -> tuple[float | None, str]:
     return None, "MEDIUM"
 
 
+def _exploit_refs(obj: object) -> tuple[str, ...]:
+    """http(s) reference URLs tagged "Exploit", deduplicated in feed order, at most 5."""
+    urls: list[str] = []
+    for r in _dicts(obj, "references"):
+        tags = r.get("tags")
+        url = _str(r, "url")
+        if (isinstance(tags, list) and "Exploit" in tags and url.startswith(("http://", "https://"))
+                and url not in urls):
+            urls.append(url)
+    return tuple(urls[:5])
+
+
 def parse_cve(obj: object) -> Cve:
     """Parse the inner NVD `cve` object. Missing id/lastModified/vulnStatus raise FeedError."""
     if not isinstance(obj, dict):
@@ -286,6 +298,7 @@ def parse_cve(obj: object) -> Cve:
         affected=_affected(obj),
         cpe_matches=_cpe_matches(obj),
         in_kev=bool(_str(obj, "cisaExploitAdd")),
+        exploit_refs=_exploit_refs(obj),
     )
 
 

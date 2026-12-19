@@ -565,7 +565,7 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
             "title": _title(name, final, cve.description), "description": desc,
             "remediation": _remediation(t.sw_type == "core", name, final),
             "references": list(cve.references), "has_exploit": cve.in_kev, "kev": cve.in_kev,
-            "published_at": cve.published[:10],
+            "published_at": cve.published[:10], "exploit_refs": list(cve.exploit_refs),
         }
         if _validate(rec):
             records.append(rec)

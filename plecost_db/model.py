@@ -65,6 +65,7 @@ class Cve:
     affected: tuple[Affected, ...]
     cpe_matches: tuple[CpeMatch, ...]
     in_kev: bool                    # "cisaExploitAdd" present
+    exploit_refs: tuple[str, ...] = ()  # references tagged "Exploit": http(s), deduplicated, max 5
 
 
 class Record(TypedDict):            # == plecost PatchRecord, every key always present
@@ -87,6 +88,7 @@ class Record(TypedDict):            # == plecost PatchRecord, every key always p
     has_exploit: bool
     kev: bool
     published_at: str               # YYYY-MM-DD
+    exploit_refs: list[str]         # has_exploit stays KEV-only (decision D1)
 
 
 @dataclass(frozen=True, slots=True)
