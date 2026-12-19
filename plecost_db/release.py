@@ -25,6 +25,7 @@ from packaging.version import InvalidVersion, Version
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from plecost_db import wpvuln
+from plecost_db.mapping import column_problem
 from plecost_db.model import BuildResult, FeedError, ReleaseError
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,9 @@ MAX_PATCH_BYTES: Final = 45 * MiB
 MAX_FULL_BYTES: Final = 140 * MiB
 MAX_INDEX_BYTES: Final = 4 * MiB
 
+# Committed by the publish job BEFORE it uploads today's patch: {"date", "sha256"}. Only bytes that match it may be
+# reused from the (writable by anyone with release access) release; everything else is regenerated.
+PENDING_PATCH: Final = "pending_patch.json"
 _DATE_RE: Final = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA_RE: Final = re.compile(r"^[0-9a-f]{64}$")
 _SEVERITIES: Final = frozenset({"CRITICAL", "HIGH", "MEDIUM", "LOW"})
@@ -171,7 +175,7 @@ def _version_ok(value: object) -> bool:
 
 
 def _problem(row: Row) -> str | None:
-    """Mirror of the consumer's _validate_patch (required keys, slug, severity) plus parseable bounds."""
+    """Mirror of the consumer's _validate_patch (required keys, slug, severity) plus parseable bounds and lengths."""
     for key in ("cve_id", "software_type", "slug"):
         if key not in row:
             return f"missing {key}"
@@ -183,7 +187,7 @@ def _problem(row: Row) -> str | None:
     for key in _BOUNDS:
         if not _version_ok(row.get(key)):
             return f"unparseable {key} {row.get(key)!r}"
-    return None
+    return column_problem(row)  # the consumer's column lengths: PostgreSQL aborts update_db on a longer value
 
 
 def _rows(patch: dict[str, object], what: str) -> list[Row]:
@@ -236,6 +240,20 @@ def _materialise(table: dict[tuple[str, str], Row]) -> list[Row]:
 
 def _as_list(value: object) -> list[object]:
     return value if isinstance(value, list) else []
+
+
+def _recorded_patch_sha(state_dir: Path, today: str) -> str | None:
+    """sha256 that the publish job committed (state/pending_patch.json) before uploading today's patch.
+    Anything missing or malformed is None: unknown remote bytes are never trusted."""
+    f = state_dir / PENDING_PATCH
+    if not f.is_file():
+        return None
+    try:
+        doc = _json_object(f.read_bytes(), PENDING_PATCH)
+    except ReleaseError:
+        return None
+    sha = doc.get("sha256")
+    return sha if doc.get("date") == today and isinstance(sha, str) and _SHA_RE.match(sha) else None
 
 
 def _state(state_dir: Path) -> dict[str, object]:
@@ -317,9 +335,13 @@ def build_release(
         entries = [e for e in prev_entries if isinstance(e, dict)]
         if any(e.get("date") == today for e in entries):
             return BuildResult(True, 0, 0, 0, "")
-        # Upload 1 ok but upload 2 failed earlier: a patch-TODAY asset exists unlisted. Reuse its bytes
-        # (never clobber, never re-sync); the new index lists it with the sha of exactly those bytes.
+        # Upload 1 ok but upload 2 failed earlier: a patch-TODAY asset exists unlisted. Reuse its bytes (never
+        # re-sync) ONLY when they hash to the sha the publish job committed before uploading them: an unlisted
+        # asset can be planted by anyone with release write access, and signing it would sign their data.
         reused = _get(client, f"{previous_base.rstrip('/')}/{patch_name}", CAP_PATCH, optional=True)
+    if reused is not None and _sha(reused) != _recorded_patch_sha(state_dir, today):
+        logger.warning("unlisted %s does not match the recorded sha256: ignored, using the freshly built patch", patch_name)
+        reused = None
     patch_bytes = reused if reused is not None else local_bytes
     if reused is not None:
         logger.warning("reusing the already uploaded %s", patch_name)

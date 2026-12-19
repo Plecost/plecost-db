@@ -97,6 +97,8 @@ def test_ranges_and_skips() -> None:
     assert rng() == []                                              # no bounds at all
     assert rng(max_version="not a version", max_operator="lt") == []  # unparsable bound
     assert rng(max_version="2", max_operator="weird") == []         # unknown operator
+    assert rng(max_version="1." + "0" * 49, max_operator="lt") == []  # valid PEP 440 but over the consumer's String(50)
+    assert len(rng(max_version="1." + "0" * 48, max_operator="lt")) == 1
 
 
 def test_trust_validation() -> None:

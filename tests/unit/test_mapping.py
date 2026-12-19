@@ -647,3 +647,26 @@ def test_cpe_pair_known_not_to_be_that_slug_is_unmapped() -> None:  # wpbakery:p
     c = cve("The WPBakery Page Builder plugin for WordPress before 6.0 allows XSS.", cpe=(cpe("page_builder", vendor="wpbakery", ee="6.0"),))
     res = map_cve(c, FakeOracle({"page-builder": "plugin"}))
     assert res.records == () and res.wp_component
+
+
+# ---------------------------------------------------------------- consumer column lengths and reference schemes
+
+def test_references_are_http_only() -> None:
+    refs = (WP_ORG + "foo/", "javascript:alert(1)", "data:text/html,x", "ftp://x/y", "HTTPS://ok.example/a", "http://ok.example/b")
+    rec = one(map_cve(cve("The Foo plugin for WordPress before 2.0 has XSS.", refs), FakeOracle()))
+    assert rec["references"] == [WP_ORG + "foo/", "HTTPS://ok.example/a", "http://ok.example/b"]
+
+
+def test_over_long_version_is_unmapped_bad_version() -> None:
+    def run(ver: str) -> MapResult:
+        return map_cve(cve("The Foo plugin for WordPress has XSS.", (WP_ORG + "foo/",), affected=(aff("Foo", vs("0", lt=ver)),)),
+                       FakeOracle())
+
+    res = run("1." + "0" * 49)  # valid PEP 440, 51 characters: PostgreSQL would reject the row
+    assert res.records == () and res.reason == "bad-version"
+    assert len(run("1." + "0" * 48).records) == 1
+
+
+def test_over_long_cpe_product_is_never_published() -> None:
+    res = map_cve(cve("A plugin has XSS.", (), cpe=(cpe("p" * 300, ee="2.0"),)), FakeOracle({"p" * 300: "plugin"}))
+    assert res.records == () and res.reason == "bad-version"  # slug and cpe_product would exceed String(255)

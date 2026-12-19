@@ -26,6 +26,7 @@ import asyncio
 import hashlib
 import html
 import json
+import logging
 import math
 import re
 from collections.abc import Collection, Iterable, Mapping
@@ -38,7 +39,10 @@ import httpx
 from packaging.version import InvalidVersion, Version
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from plecost_db.mapping import COLUMN_MAX
 from plecost_db.model import FeedError, Record, SoftwareType
+
+log = logging.getLogger(__name__)
 
 API = "https://www.wpvulnerability.net"
 USER_AGENT = "plecost-db (+https://github.com/Plecost/plecost-db)"
@@ -131,6 +135,8 @@ def _version(value: object) -> str | None:
     text = _s(value).strip()
     if not text:
         return None
+    if len(text) > COLUMN_MAX["version_end_excl"]:  # consumer column length
+        raise InvalidVersion(text[:50])
     Version(text)  # InvalidVersion propagates: the caller skips the entry
     return text
 
@@ -204,7 +210,11 @@ def parse(doc: object, software_type: str, slug: str) -> list[Entry]:
         return []
     if not isinstance(raw, list):
         raise FeedError(f"wpvulnerability: malformed vulnerability list for {slug}")
-    return [e for r in raw if isinstance(r, dict) and (e := _entry(r, software_type, slug)) is not None]
+    entries = [e for r in raw if isinstance(r, dict) and (e := _entry(r, software_type, slug)) is not None]
+    if len(entries) < len(raw):
+        log.warning("wpvulnerability %s %s: dropped %d unusable entries (bad or over-long version, no range)",
+                    software_type, slug, len(raw) - len(entries))
+    return entries
 
 
 def _pick(entries: Iterable[Entry]) -> Entry:

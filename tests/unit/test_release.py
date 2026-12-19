@@ -18,7 +18,7 @@ from plecost_db import release
 from plecost_db.cli import app
 from plecost_db.model import ReleaseError
 from tests import release_support as rs
-from tests.release_support import BASE, NOW, PEM, PRIVATE, TEST_KEY_ID, VECTOR, rec, serve, write_keys, write_patch, write_state
+from tests.release_support import BASE, NOW, PEM, PRIVATE, TEST_KEY_ID, VECTOR, rec, serve, write_keys, write_patch, write_pending, write_state
 
 KEYS = {TEST_KEY_ID: base64.b64decode(VECTOR["public_key_b64"])}
 
@@ -211,6 +211,7 @@ def test_unlisted_patch_today_is_reused_never_replaced(tmp_path: Path) -> None:
     uploaded = write_patch(tmp_path / "uploaded.json", "2026-12-19", [rec("CVE-OLD", "from-first-run")])
     respx.get(f"{BASE}/patch-2026-12-19.json").mock(return_value=httpx.Response(200, content=uploaded.read_bytes()))
     root, patch = _next_day(tmp_path)  # a re-sync would produce CVE-2: it must NOT be used
+    write_pending(write_state(root / "state"), "2026-12-19", uploaded.read_bytes())  # publish recorded it first
     build(patch, root)
     o = root / "out"
     assert (o / "patch-2026-12-19.json").read_bytes() == uploaded.read_bytes()
@@ -219,6 +220,66 @@ def test_unlisted_patch_today_is_reused_never_replaced(tmp_path: Path) -> None:
     ids = [r["cve_id"] for r in _json(o / "full.json")["upsert"]]  # type: ignore[union-attr]
     assert ids == ["CVE-1", "CVE-OLD"]
     release.verify_release(o, KEYS)
+
+
+def _foreign_patch_regenerates(tmp_path: Path, record: bool) -> None:
+    out = _signed_previous(tmp_path, respx.mock)
+    serve(respx.mock, out)
+    planted = write_patch(tmp_path / "planted.json", "2026-12-19", [rec("CVE-FAKE", "evil")], delete=["CVE-1"])
+    respx.get(f"{BASE}/patch-2026-12-19.json").mock(return_value=httpx.Response(200, content=planted.read_bytes()))
+    root, patch = _next_day(tmp_path)
+    if record:  # a record exists, but for other bytes than the planted ones
+        write_pending(write_state(root / "state"), "2026-12-19", patch.read_bytes())
+    build(patch, root)
+    o = root / "out"
+    assert (o / "patch-2026-12-19.json").read_bytes() == patch.read_bytes()  # our bytes, not the planted ones
+    assert _json(o / "index.json")["patches"][-1]["sha256"] == _sha(patch.read_bytes())  # type: ignore[index]
+    assert [r["cve_id"] for r in _json(o / "full.json")["upsert"]] == ["CVE-1", "CVE-2"]  # type: ignore[union-attr]
+    release.verify_release(o, KEYS)
+
+
+@respx.mock
+def test_foreign_unlisted_patch_today_is_never_signed(tmp_path: Path) -> None:
+    _foreign_patch_regenerates(tmp_path, record=True)
+
+
+@respx.mock
+def test_unlisted_patch_today_without_a_record_is_regenerated(tmp_path: Path) -> None:
+    _foreign_patch_regenerates(tmp_path, record=False)
+
+
+@respx.mock
+def test_record_for_another_date_or_malformed_is_no_record(tmp_path: Path) -> None:
+    uploaded = write_patch(tmp_path / "up.json", "2026-12-19", [rec("CVE-OLD", "x")])
+    state = write_state(tmp_path / "state")
+    write_pending(state, "2026-12-18", uploaded.read_bytes())
+    assert release._recorded_patch_sha(state, "2026-12-19") is None
+    (state / "pending_patch.json").write_text("not json")
+    assert release._recorded_patch_sha(state, "2026-12-19") is None
+    (state / "pending_patch.json").write_text(json.dumps({"date": "2026-12-19", "sha256": "xyz"}))
+    assert release._recorded_patch_sha(state, "2026-12-19") is None
+
+
+@pytest.mark.parametrize("field,value", [
+    ("cve_id", "CVE-" + "1" * 30), ("slug", "s" * 256), ("cpe_vendor", "v" * 256), ("cpe_product", "p" * 256),
+    ("software_type", "t" * 21), ("version_end_excl", "1." + "0" * 49), ("version_start_incl", "1." + "0" * 49),
+    ("published_at", "2" * 31), ("cve_id", 5),
+])
+def test_consumer_column_lengths_are_enforced(field: str, value: object) -> None:
+    assert release._problem(rec("CVE-1", **{field: value})) is not None  # type: ignore[arg-type]
+    assert release._problem(rec("CVE-1")) is None
+
+
+@respx.mock
+def test_over_long_record_fails_todays_build_and_is_dropped_from_legacy(tmp_path: Path) -> None:
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
+    root = tmp_path / "long"
+    root.mkdir()
+    with pytest.raises(ReleaseError, match="at most 50 characters"):
+        build(write_patch(root / "p.json", "2026-12-19", [rec("CVE-1", end_excl="1." + "0" * 49)]), root)
+    table: dict[tuple[str, str], dict[str, object]] = {}
+    release._fold(table, {"upsert": [rec("CVE-1", end_excl="1." + "0" * 49), rec("CVE-2")]}, "legacy", strict=False)
+    assert list(table) == [("CVE-2", "akismet")]
 
 
 @respx.mock
@@ -400,6 +461,24 @@ def test_cli_build_sign_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert runner.invoke(app, ["verify-release", "--out-dir", str(out), "--keys-dir", str(keys)]).exit_code == 1
 
 
+@respx.mock
+def test_cli_build_ignores_a_planted_patch_and_reuses_the_recorded_one(tmp_path: Path) -> None:
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
+    planted = write_patch(tmp_path / "planted.json", "2026-12-19", [rec("CVE-FAKE", "evil")]).read_bytes()
+    route = respx.get(f"{BASE}/patch-2026-12-19.json").mock(return_value=httpx.Response(200, content=planted))
+    state = write_state(tmp_path / "state")
+    keys = write_keys(tmp_path / "keys")
+    patch = write_patch(tmp_path / "p.json", "2026-12-19", [rec("CVE-1")])
+    args = ["build-release", "--patch", str(patch), "--state-dir", str(state), "--base-url", BASE, "--keys-dir", str(keys)]
+    r = CliRunner().invoke(app, [*args, "--out-dir", str(tmp_path / "out1")])  # no record: planted bytes ignored
+    assert r.exit_code == 0, r.output
+    assert (tmp_path / "out1" / "patch-2026-12-19.json").read_bytes() == patch.read_bytes() and route.called
+    write_pending(state, "2026-12-19", planted)  # the same bytes were recorded by publish: now they are ours
+    r = CliRunner().invoke(app, [*args, "--out-dir", str(tmp_path / "out2")])
+    assert r.exit_code == 0, r.output
+    assert (tmp_path / "out2" / "patch-2026-12-19.json").read_bytes() == planted
+
+
 def test_private_key_helpers_agree() -> None:
     assert PRIVATE.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw) == KEYS[TEST_KEY_ID]
     assert NOW.tzinfo is not None
@@ -415,6 +494,7 @@ def test_reused_patch_next_state_keeps_current_last_modified(tmp_path: Path) -> 
     root = tmp_path / "re"
     root.mkdir()
     write_state(root / "state", last_modified="2026-12-18T01:02:03.000")
+    write_pending(root / "state", "2026-12-19", uploaded.read_bytes())
     rs.build(uploaded, root, mark_signed=True)
     nxt = _json(root / "out" / "sync.json")
     assert nxt["last_modified"] == "2026-12-18T01:02:03.000" and nxt["release_schema"] == 2
@@ -497,6 +577,7 @@ def test_reused_patch_ignores_extras(tmp_path: Path) -> None:
     uploaded = write_patch(tmp_path / "uploaded.json", "2026-12-19", [rec("CVE-OLD", "x")])
     respx.get(f"{BASE}/patch-2026-12-19.json").mock(return_value=httpx.Response(200, content=uploaded.read_bytes()))
     root, patch = _next_day(tmp_path)
+    write_pending(write_state(root / "state"), "2026-12-19", uploaded.read_bytes())
     extra = _extra(root / "wpv.json", [_wpv("CVE-9", "z")])
     _build_extra(patch, root, extra)
     o = root / "out"

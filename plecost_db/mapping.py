@@ -18,6 +18,7 @@ tests/unit/test_feeds.py at commit 9e184e9 and are ported by WP-B.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final, NamedTuple
 
@@ -33,6 +34,13 @@ UNMAPPED_REASONS: Final[frozenset[str]] = frozenset(
 NAME_TIER_ENABLED: Final = False
 
 _SEVERITIES: Final = frozenset({"CRITICAL", "HIGH", "MEDIUM", "LOW"})
+# Column lengths of the consumer's NormalizedVuln (plecost/database/models.py): PostgreSQL rejects a longer value
+# and aborts the whole update_db, so no longer record is ever published.
+COLUMN_MAX: Final[dict[str, int]] = {
+    "cve_id": 30, "software_type": 20, "slug": 255, "cpe_vendor": 255, "cpe_product": 255,
+    "version_start_incl": 50, "version_start_excl": 50, "version_end_incl": 50, "version_end_excl": 50,
+    "published_at": 30,
+}
 _CONFIRMED: Final = frozenset({"plugin", "theme", "both", "closed"})
 
 # --------------------------------------------------------------------------
@@ -140,7 +148,22 @@ class _R(NamedTuple):
     ee: str | None = None
 
 
+def column_problem(row: Mapping[str, object]) -> str | None:
+    """First field of a record that is not a string within the consumer's column length, else None."""
+    for key, cap in COLUMN_MAX.items():
+        v = row.get(key)
+        if v is not None and (not isinstance(v, str) or len(v) > cap):
+            return f"{key} is not a string of at most {cap} characters"
+    return None
+
+
+def _http(url: str) -> bool:
+    return url.lower().startswith(("http://", "https://"))
+
+
 def _parses(v: str) -> bool:
+    if len(v) > COLUMN_MAX["version_end_excl"]:
+        return False
     try:
         Version(v)
     except InvalidVersion:
@@ -570,6 +593,7 @@ def _validate(rec: Record) -> bool:
     """Mirror of the consumer's _validate_patch plus the PEP 440 check of _is_affected."""
     return (
         bool(rec["cve_id"]) and bool(rec["slug"]) and rec["severity"] in _SEVERITIES
+        and column_problem(rec) is None
         and _valid(_R(rec["version_start_incl"], rec["version_start_excl"],
                       rec["version_end_incl"], rec["version_end_excl"]))
     )
@@ -634,11 +658,13 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
             "cvss_score": cve.cvss_score, "severity": severity,
             "title": _title(name, final, cve.description), "description": desc,
             "remediation": _remediation(t.sw_type == "core", name, final),
-            "references": list(cve.references), "has_exploit": cve.in_kev, "kev": cve.in_kev,
+            "references": [u for u in cve.references if _http(u)], "has_exploit": cve.in_kev, "kev": cve.in_kev,
             "published_at": cve.published[:10], "exploit_refs": list(cve.exploit_refs),
         }
         if _validate(rec):
             records.append(rec)
+        else:
+            saw_bad = True  # surfaces as the unmapped reason "bad-version" (counted by the feed summary)
     if not records:
         if pro_dropped:
             return MapResult((), "premium-unresolved", True)

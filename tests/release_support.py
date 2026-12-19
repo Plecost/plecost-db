@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,6 +58,13 @@ def write_state(state_dir: Path, **extra: object) -> Path:
     doc = {"schema": 2, "last_modified": "2026-12-19T11:58:02.113", "modified_feed_sha256": None, **extra}
     (state_dir / "sync.json").write_text(json.dumps(doc))
     return state_dir
+
+
+def write_pending(state_dir: Path, date: str, patch_bytes: bytes) -> None:
+    """What the publish job commits before uploading the patch (state/pending_patch.json)."""
+    state_dir.mkdir(exist_ok=True)
+    (state_dir / "pending_patch.json").write_text(
+        json.dumps({"date": date, "sha256": hashlib.sha256(patch_bytes).hexdigest()}))
 
 
 def build(patch: Path, root: Path, previous_base: str = BASE, mark_signed: bool = False,
