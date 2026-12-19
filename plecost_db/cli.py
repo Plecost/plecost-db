@@ -80,5 +80,48 @@ def sync_db(
     console.print(f"[green]Processed {count} CVEs[/green]")
 
 
+@app.command("sync-feed")
+def sync_feed(
+    db_url: Optional[str] = typer.Option(
+        None, "--db-url", envvar="PLECOST_DB_URL",
+        help="Database URL. Default: sqlite at ~/.plecost/db/plecost.db",
+    ),
+    state_file: Path = typer.Option(Path("state/sync.json"), "--state-file", help="Committed sync state"),
+    output_patch: Path = typer.Option(..., "--output-patch", help="Where to write the daily JSON patch"),
+    backfill_since: Optional[str] = typer.Option(
+        None, "--backfill-since",
+        help="ISO date (e.g. 2026-04-01): read the yearly NVD feeds from that date instead of the modified feed",
+    ),
+    feed_base: str = typer.Option("https://nvd.nist.gov/feeds/json/cve/2.0", "--feed-base", hidden=True),
+) -> None:
+    """Sync from the NVD JSON 2.0 data feeds (modified feed, or yearly feeds with --backfill-since). Fails on any error."""
+    import logging
+    import tempfile
+
+    from plecost_db.feeds import FeedError, sync_feeds
+
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    if not db_url:
+        db_path = Path.home() / ".plecost" / "db" / "plecost.db"
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        db_url = f"sqlite+aiosqlite:///{db_path}"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            summary = asyncio.run(sync_feeds(
+                db_url, state_file, output_patch, Path(tmp), feed_base, backfill_since,
+            ))
+        except FeedError as e:
+            console.print(f"[red]sync-feed failed: {e}[/red]")
+            raise typer.Exit(1)
+    c = summary["counts"]
+    console.print(
+        f"WordPress CVEs: {c['wordpress']} | mapped: {c['mapped']} "
+        f"(by description: {c['mapped_by_description']}) | unmapped: {c['unmapped']}"
+    )
+    if summary["unmapped_ids"]:
+        console.print("Unmapped: " + ", ".join(summary["unmapped_ids"]))
+
+
 if __name__ == "__main__":
     app()

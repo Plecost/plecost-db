@@ -89,7 +89,7 @@ async def test_incremental_updates_sync_date(tmp_path):
         row = await session.get(DbMetadata, "last_nvd_sync")
     assert row is not None
     assert row.value != old_sync
-    new_dt = datetime.strptime(row.value, "%Y-%m-%dT%H:%M:%S.000").replace(tzinfo=timezone.utc)
+    new_dt = datetime.strptime(row.value, "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=timezone.utc)
     assert before <= new_dt <= after + timedelta(seconds=2)
     await read_engine.dispose()
 

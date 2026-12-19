@@ -105,3 +105,9 @@ python3 -m pytest tests/ -v
 Same as Plecost: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/).
 
 **Author:** Dani (cr0hn) — [cr0hn@cr0hn.com](mailto:cr0hn@cr0hn.com)
+
+## NVD data feeds sync (`sync-feed`)
+
+Daily CI uses the NVD JSON 2.0 data feeds (not the API). State lives in `state/sync.json` (committed by the workflow).
+First run, or after a gap longer than 8 days: `plecost-db sync-feed --output-patch patch.json --backfill-since 2026-04-01`.
+Any download, checksum or parse error fails the job.
