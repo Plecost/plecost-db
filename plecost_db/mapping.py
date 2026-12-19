@@ -418,6 +418,11 @@ def _names(cve: Cve) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def product_names(cve: Cve) -> list[str]:
+    """Names the mapper extracted (what premium-unresolved CVEs are searched by, see recover.py)."""
+    return _names(cve)
+
+
 def candidates(cve: Cve) -> tuple[frozenset[str], frozenset[str]]:
     """(slugs, names) the oracle must resolve before map_cve."""
     slugs = {s for s, _ in _pkg_slugs(cve)} | {s for s, _ in _ref_slugs(cve)}

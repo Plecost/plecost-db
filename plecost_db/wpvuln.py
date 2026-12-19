@@ -13,8 +13,12 @@ Row rules
   linked); the remaining non-CVE entries with an identical range collapse to one row (highest severity,
   then lowest uuid, supplies title/description/references).
 
-State: state/wpvuln.json = {"schema":1,"slugs":{"plugin:<slug>":"YYYY-MM-DD"}}, last-fetch date only (no ETags).
-`sync` never writes it: `promote` does, after both release uploads succeeded (same idea as sync.json).
+State: state/wpvuln.json = {"schema":1,"slugs":{"plugin:<slug>":"YYYY-MM-DD"},"recovery":{cve:[day,slug]}}, last-fetch
+date only (no ETags); "recovery" is optional (see recover.py). `sync` never writes it: `promote` does, after both
+release uploads succeeded (same idea as sync.json).
+
+Universe: wporg.json slugs, `absent` ones in both types (premium products such as revslider or flatsome are not on
+wordpress.org but are in WPVulnerability), plus everything already fetched.
 
 Merge edge case (review 23): deletes work by cve_id and an upsert of the same id in the same patch cancels the
 delete. So a WPVulnerability CVE row for slug A stays in the table if NVD later maps that CVE to slug B in the
@@ -63,6 +67,7 @@ MIN_CHANGE_BASE = 50
 # `--allow-bulk-add` lifts them for a deliberate bootstrap only.
 MAX_ADDED_PER_SLUG = 2
 MAX_ADDED_ABS = 1500
+MAX_RECOVER = 100  # premium-unresolved CVEs tried per run (recover.py); also added to the new-row limit
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # one API response (a plugin with hundreds of advisories is well below)
 _WAIT_MULTIPLIER = 1.0  # seconds; tests set it to 0
 _CHUNK = 16
@@ -288,14 +293,30 @@ def _load_state(state_dir: Path) -> dict[str, str]:
     return slugs
 
 
+def _load_recovery(state_dir: Path) -> dict[str, tuple[str, str]]:
+    """cve_id -> (last tried day, recovered slug or "") of the premium-unresolved recovery."""
+    path = state_dir / "wpvuln.json"
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("recovery", {})
+        out = {str(k): (str(v[0]), str(v[1])) for k, v in raw.items()}
+        for day, _ in out.values():
+            date.fromisoformat(day)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise FeedError(f"corrupt wpvuln recovery state {path}: {exc}") from exc
+    return out
+
+
 def _universe(state_dir: Path, fetched: Iterable[str]) -> list[Key]:
-    """wporg.json slugs (plugin/theme/both/closed; both -> both types) plus everything already fetched."""
+    """wporg.json slugs (plugin/theme/both/closed/absent; both and absent -> both types) plus everything already fetched."""
     keys: set[Key] = set()
     path = state_dir / "wporg.json"
     if path.exists():
         try:
             for slug, (kind, _day) in json.loads(path.read_text(encoding="utf-8"))["slugs"].items():
-                for t in {"plugin": ("plugin",), "closed": ("plugin",), "theme": ("theme",), "both": ("plugin", "theme")}.get(kind, ()):
+                for t in {"plugin": ("plugin",), "closed": ("plugin",), "theme": ("theme",), "both": ("plugin", "theme"),
+                                                   "absent": ("plugin", "theme")}.get(kind, ()):
                     keys.add((t, slug))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise FeedError(f"corrupt wporg cache {path}: {exc}") from exc
@@ -379,6 +400,7 @@ async def sync(state_dir: Path, out: Path, today: date, api: str = API) -> WpvSu
                 return None
 
     capped = False
+    recovery: dict[str, list[str]] = {}
     async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
         for i in range(0, len(todo), _CHUNK):
             chunk = todo[i : i + _CHUNK]
@@ -392,12 +414,20 @@ async def sync(state_dir: Path, out: Path, today: date, api: str = API) -> WpvSu
             if size >= MAX_BYTES and i + _CHUNK < len(todo):
                 capped = True
                 break
+        from plecost_db import recover  # lazy: recover imports this module
+
+        found = await recover.recover(client, state_dir, api, today, sem)
+        rows.extend(found.rows)
+        size += len(json.dumps(found.rows, separators=(",", ":")))
+        recovery = {k: list(v) for k, v in found.tried.items()}
     if todo and failed / (len(swept) + failed) > MAX_FAILED_RATIO:
         raise FeedError(f"wpvulnerability: {failed} of {len(swept) + failed} slugs failed, nothing written")
-    candidate = {
+    candidate: dict[str, object] = {
         "date": today.isoformat(), "source": VENDOR,
         "swept": [list(k) for k in swept], "upsert": sorted(rows, key=lambda r: (r["cve_id"], r["slug"])),
     }
+    if recovery:
+        candidate["recovery"] = recovery
     out.write_text(json.dumps(candidate, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
     return WpvSummary(len(todo), len(swept), failed, len(rows), size, capped)
 
@@ -409,13 +439,19 @@ def promote(state_dir: Path, candidate: Path) -> None:
         day = str(doc["date"])
         date.fromisoformat(day)
         swept = [f"{t}:{s}" for t, s in doc["swept"]]
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        tried = doc.get("recovery", {})
+        recovery = dict(_load_recovery(state_dir))
+        recovery.update({str(k): (str(v[0]), str(v[1])) for k, v in tried.items()})
+        for d, _ in recovery.values():
+            date.fromisoformat(d)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
         raise FeedError(f"bad wpvuln candidate {candidate}: {exc}") from exc
     slugs = _load_state(state_dir)
     slugs.update(dict.fromkeys(swept, day))
-    (state_dir / "wpvuln.json").write_text(
-        json.dumps({"schema": 1, "slugs": slugs}, indent=1, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    state: dict[str, object] = {"schema": 1, "slugs": slugs}
+    if recovery:
+        state["recovery"] = {k: list(v) for k, v in recovery.items()}
+    (state_dir / "wpvuln.json").write_text(json.dumps(state, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def _rows(doc: Mapping[str, object], name: str) -> list[Row]:
@@ -466,7 +502,9 @@ def merge(
             else:
                 counts["changed"] += 1
             upserts[key] = row
-    limit = min(MAX_ADDED_ABS, max(MIN_CHANGE_BASE, MAX_ADDED_PER_SLUG * len(swept)))
+    rec = extra.get("recovery")  # {cve: [day, slug]}: rows found by recover.py, at most MAX_RECOVER, on top of the limit
+    n_recovered = sum(1 for v in rec.values() if isinstance(v, list) and len(v) == 2 and v[1]) if isinstance(rec, dict) else 0
+    limit = min(MAX_ADDED_ABS, max(MIN_CHANGE_BASE, MAX_ADDED_PER_SLUG * len(swept))) + min(MAX_RECOVER, n_recovered)
     if counts["added"] > limit and not allow_bulk_add:
         raise FeedError(
             f"wpvulnerability: {counts['added']} new rows for {len(swept)} swept slugs (limit {limit}): refusing "

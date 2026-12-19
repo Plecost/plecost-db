@@ -14,6 +14,10 @@ Response shapes, confirmed against the live API on 2026-12-19 (UA "Plecost-db (g
     200 {"info":{...},"themes":[{"name","slug",...}]}
   Names come back HTML-escaped ("&#8211;", "&amp;"): html.unescape before comparing.
 
+Candidates (WPVulnerability recovery of premium-unresolved CVEs): the top search hits (5 plugins + 3 themes) for a
+product name are cached under "candidates" of wporg.json as {name: [[[slug, type], ...], day]}; the key is only
+written when non-empty. A name with no hit is searched again after RECHECK_DAYS.
+
 Cache durability: prefetch records every successful lookup in memory as it completes and only
 raises FeedError after all lookups finished, so the caller can (and must) do
 `try: await oracle.prefetch(...) finally: oracle.save(path)` to keep facts from a failed run.
@@ -26,6 +30,7 @@ import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 
 import httpx
@@ -43,6 +48,8 @@ _KINDS: dict[str, SlugKind] = {
     "plugin": "plugin", "theme": "theme", "both": "both", "closed": "closed",
 }
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+CANDIDATES = (("query_plugins", "plugins", 5), ("query_themes", "themes", 3))  # (action, key, per_page)
+Candidate = tuple[str, str]  # (slug, "plugin" | "theme")
 
 
 def normalise(name: str) -> str:
@@ -60,6 +67,7 @@ class WpOrgOracle:
     def __init__(self) -> None:
         self._slugs: dict[str, tuple[str, str]] = {}  # slug -> (kind, ISO date)
         self._names: dict[str, tuple[str, str]] = {}  # normalised name -> (slug or "", ISO date)
+        self._cands: dict[str, tuple[list[Candidate], str]] = {}  # normalised name -> (search hits, ISO date)
 
     @classmethod
     def load(cls, path: Path) -> WpOrgOracle:
@@ -74,16 +82,21 @@ class WpOrgOracle:
                 for k, (value, day) in data[key].items():
                     date.fromisoformat(day)
                     target[str(k)] = (str(value), str(day))
+            for k, (hits, day) in data.get("candidates", {}).items():
+                date.fromisoformat(day)
+                oracle._cands[str(k)] = ([(str(s), str(t)) for s, t in hits], str(day))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise FeedError(f"corrupt wporg cache {path}: {exc}") from exc
         return oracle
 
     def save(self, path: Path) -> None:
-        data = {
+        data: dict[str, object] = {
             "schema": 1,
             "slugs": {k: list(v) for k, v in self._slugs.items()},
             "names": {k: list(v) for k, v in self._names.items()},
         }
+        if self._cands:
+            data["candidates"] = {k: [[list(c) for c in v[0]], v[1]] for k, v in self._cands.items()}
         path.write_text(json.dumps(data, sort_keys=True, indent=1) + "\n", encoding="utf-8")
 
     def kind(self, slug: str) -> SlugKind:
@@ -95,6 +108,31 @@ class WpOrgOracle:
     def by_name(self, name: str) -> str | None:
         entry = self._names.get(normalise(name))
         return entry[0] if entry and entry[0] else None
+
+    def candidates(self, name: str) -> list[Candidate] | None:
+        """Cached search hits for a product name; None = never searched (a failed search must not read as "no hit")."""
+        entry = self._cands.get(normalise(name))
+        return entry[0] if entry else None
+
+    async def prefetch_candidates(
+        self, client: httpx.AsyncClient, names: Iterable[str], today: date, concurrency: int = 4
+    ) -> None:
+        """Search wordpress.org for each product name not cached (or cached empty for RECHECK_DAYS). Same durability
+        contract as prefetch: every success is kept, FeedError only after all searches finished."""
+        sem = asyncio.Semaphore(concurrency)
+        todo = sorted(
+            n for n in {normalise(x) for x in names} - {""}
+            if (e := self._cands.get(n)) is None or (not e[0] and date.fromisoformat(e[1]) + timedelta(days=RECHECK_DAYS) <= today)
+        )
+
+        async def do(name: str) -> None:
+            async with sem:
+                self._cands[name] = (await _search(client, name), today.isoformat())
+
+        results = await asyncio.gather(*(do(n) for n in todo), return_exceptions=True)
+        errors = [r for r in results if isinstance(r, BaseException)]
+        if errors:
+            raise FeedError(f"wordpress.org search failed ({len(errors)} of {len(results)}): {errors[0]}") from errors[0]
 
     def _stale(self, entry: tuple[str, str] | None, empty: str, today: date) -> bool:
         if entry is None:
@@ -188,3 +226,16 @@ async def _name_slug(client: httpx.AsyncClient, name: str) -> str:
             if isinstance(item, dict) and normalise(str(item.get("name", ""))) == name and item.get("slug"):
                 hits.add(str(item["slug"]))
     return next(iter(hits)) if len(hits) == 1 else ""
+
+
+async def _search(client: httpx.AsyncClient, name: str) -> list[Candidate]:
+    out: list[Candidate] = []
+    for action, key, per_page in CANDIDATES:
+        _, body = await _get(
+            client, f"{key}/info/1.2/",
+            {"action": action, "request[search]": name, "request[per_page]": str(per_page)},
+        )
+        items = body.get(key)
+        if isinstance(items, list):
+            out += [(str(i["slug"]), key[:-1]) for i in items if isinstance(i, dict) and i.get("slug")]
+    return out

@@ -47,6 +47,7 @@ class _Group:
     reason: str
     wp_component: bool
     size: int
+    names: tuple[str, ...] = ()                # premium-unresolved only: what recover.py searches by
 
 
 def _ts(text: str) -> datetime:
@@ -219,10 +220,12 @@ async def sync(
 
     groups: list[_Group] = []
     for cid, blob in wp:
-        res = mapping.map_cve(_thaw(blob), oracle)
+        cve = _thaw(blob)
+        res = mapping.map_cve(cve, oracle)
         rows = tuple((r["slug"], r["cpe_vendor"], _compact(r)) for r in res.records)
         size = sum(len(b) + 1 for _, _, b in rows) or len(cid)
-        groups.append(_Group(entries[cid].lm, cid, rows, False, res.reason, res.wp_component, size))
+        product = tuple(n[:100] for n in mapping.product_names(cve)[:3]) if res.reason == "premium-unresolved" else ()
+        groups.append(_Group(entries[cid].lm, cid, rows, False, res.reason, res.wp_component, size, product))
     for cid, e in entries.items():
         if e.rejected:
             groups.append(_Group(e.lm, cid, (), True, "rejected", False, len(cid) + 3))
@@ -276,6 +279,13 @@ async def sync(
     }
     old_rejected = state.raw.get("rejected")  # every NVD-rejected id ever seen: the WPVulnerability merge must not resurrect them
     new_state["rejected"] = sorted({*(old_rejected if isinstance(old_rejected, list) else []), *delete})
+    # premium-unresolved CVEs stay until NVD maps, rejects or re-lists them (any group of this run replaces the old entry)
+    old_unresolved = state.raw.get("unresolved")
+    seen = {g.cve_id for g in groups}
+    new_state["unresolved"] = dict(sorted({
+        **{k: v for k, v in (old_unresolved if isinstance(old_unresolved, dict) else {}).items() if k not in seen},
+        **{g.cve_id: list(g.names) for g in unmapped if g.names},
+    }.items()))
     new_state["unmapped"] = [{"id": g.cve_id, "reason": g.reason, "wp_component": g.wp_component} for g in unmapped]
     (state_dir / "sync.json").write_text(json.dumps(new_state, indent=1) + "\n", encoding="utf-8")
     return SyncSummary(mode, _fmt(new_lm), {**counts, **{f"tier_{t}": n for t, n in tiers.items()}}, cut, len(patch))
