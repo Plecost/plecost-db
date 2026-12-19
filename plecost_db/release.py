@@ -24,7 +24,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from packaging.version import InvalidVersion, Version
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from plecost_db.model import BuildResult, ReleaseError
+from plecost_db import wpvuln
+from plecost_db.model import BuildResult, FeedError, ReleaseError
 
 logger = logging.getLogger(__name__)
 
@@ -296,6 +297,7 @@ def build_release(
     previous_base: str,
     mark_signed: bool,
     now: datetime | None = None,
+    extra: Path | None = None,
 ) -> BuildResult:
     local_bytes = patch.read_bytes()
     today = _patch_date(_json_object(local_bytes, str(patch)))
@@ -323,6 +325,13 @@ def build_release(
 
     table: dict[tuple[str, str], Row] = {}
     _fold(table, prev_full, "previous full.json", strict=False)  # legacy concatenation is one big patch
+    if extra is not None and reused is None:  # a reused patch is already final: never merged twice
+        try:
+            patch_doc, counts = wpvuln.merge(table, patch_doc, _json_object(extra.read_bytes(), str(extra)))
+        except FeedError as exc:
+            raise ReleaseError(str(exc)) from exc
+        logger.warning("wpvulnerability merge: %s", counts)
+        patch_bytes = _compact(patch_doc)  # hashed below, so index.json covers the merged bytes
     _fold(table, patch_doc, patch_name, strict=True)
     rows = _materialise(table)
     full_bytes = _compact({"source": "nvd-feed", "date": today, "upsert": rows, "delete": []})

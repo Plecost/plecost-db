@@ -14,6 +14,7 @@ import typer
 from rich.console import Console
 
 from plecost_db.model import FeedError, ReleaseError
+from plecost_db.wpvuln import API as wpvuln_api
 
 app = typer.Typer(name="plecost-db", help="CVE patch feed generator for Plecost.", no_args_is_help=True)
 console = Console()
@@ -72,6 +73,39 @@ def sync_feed(
     )
 
 
+@app.command("sync-wpvuln")
+def sync_wpvuln(
+    state_dir: Path = typer.Option(Path("state"), "--state-dir", help="State directory (wporg.json, wpvuln.json)"),
+    output: Path = typer.Option(..., "--output", help="Where to write the candidate file"),
+    api: str = typer.Option(wpvuln_api, "--api", hidden=True),
+) -> None:
+    """Sweep today's slice of WPVulnerability into a candidate file; the state is only promoted after the uploads."""
+    from plecost_db import wpvuln
+
+    try:
+        summary = asyncio.run(wpvuln.sync(state_dir, output, datetime.now(timezone.utc).date(), api))
+    except FeedError as e:
+        console.print(f"[red]sync-wpvuln failed: {e}[/red]")
+        raise typer.Exit(1)
+    console.print(summary)
+
+
+@app.command("promote-wpvuln")
+def promote_wpvuln(
+    state_dir: Path = typer.Option(Path("state"), "--state-dir"),
+    candidate: Path = typer.Option(..., "--candidate", help="Candidate file whose swept slugs were published"),
+) -> None:
+    """Record the swept slugs of an uploaded candidate as fetched (publish job, after both uploads)."""
+    from plecost_db import wpvuln
+
+    try:
+        wpvuln.promote(state_dir, candidate)
+    except FeedError as e:
+        console.print(f"[red]promote-wpvuln failed: {e}[/red]")
+        raise typer.Exit(1)
+    console.print("wpvuln state promoted")
+
+
 @app.command("build-release")
 def build_release(
     patch: Path = typer.Option(..., "--patch", help="Today's patch from sync-feed"),
@@ -81,13 +115,15 @@ def build_release(
     keys_dir: Path = typer.Option(Path("keys"), "--keys-dir", help="Trusted public keys"),
     previous_base: str | None = typer.Option(None, "--previous-base", help="Where the previous release lives (default: base-url)"),
     mark_signed: bool = typer.Option(False, "--mark-signed", help="Record release_schema 2 in the next state"),
+    extra: Path | None = typer.Option(None, "--extra", help="WPVulnerability candidate from sync-wpvuln to merge"),
 ) -> None:
     """Build full.json, index.json and checksums from the previous release plus today's patch."""
     from plecost_db import release
 
     try:
         result = release.build_release(
-            patch, state_dir, out_dir, base_url, keys_dir, previous_base or base_url, mark_signed
+            patch, state_dir, out_dir, base_url, keys_dir, previous_base or base_url, mark_signed,
+            extra=extra,
         )
     except ReleaseError as e:
         console.print(f"[red]build-release failed: {e}[/red]")

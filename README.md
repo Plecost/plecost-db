@@ -9,7 +9,9 @@ This repository generates the daily CVE feed that Plecost consumes. End users do
 | Command | Description |
 |---------|-------------|
 | `plecost-db sync-feed` | Read the NVD JSON 2.0 data feeds and write today's JSON patch |
-| `plecost-db build-release` | Fold the patch into the previous release: `full.json`, `index.json`, checksums |
+| `plecost-db sync-wpvuln` | Sweep today's slice of WPVulnerability into a candidate file (never touches the state) |
+| `plecost-db promote-wpvuln` | Record the swept slugs of an uploaded candidate in `state/wpvuln.json` |
+| `plecost-db build-release` | Fold the patch (plus the optional `--extra` WPVulnerability candidate) into the previous release: `full.json`, `index.json`, checksums |
 | `plecost-db sign-index` | Write `index.json.sig` (ed25519) from `PLECOST_DB_SIGNING_KEY` |
 | `plecost-db verify-release` | Check signature, checksums and shas of a built release |
 
@@ -24,18 +26,27 @@ Any download, checksum or parse error fails the command; nothing is swallowed in
 
 - `state/sync.json`: high-water mark (`last_modified`), feed sha, last run counts and the unmapped CVEs.
 - `state/wporg.json`: cache of wordpress.org slug lookups (positives never expire, misses are re-checked after 30 days).
+- `state/wpvuln.json`: last-fetch date per `plugin:<slug>` / `theme:<slug>` swept from WPVulnerability (no ETags). Promoted only by the publish job after both uploads, like `sync.json`.
 - `state/` is committed by the workflow after each published release; that daily commit also keeps the repo active so GitHub never disables the schedule.
 
 ## Automatic backfill
 
 If `state/sync.json` is more than 8 days behind the modified feed, `sync-feed` reads every yearly feed by itself. `--backfill-since <ISO date>` forces it. A run is capped by a byte budget: when it is cut, the rest is picked up by the next daily run.
 
+## WPVulnerability
+
+Vulnerability data from [WPVulnerability](https://www.wpvulnerability.net/) (CC0). It adds plugin and theme vulnerabilities NVD does not cover, as rows with `cpe_vendor="wpvulnerability"` and `match_confidence` 0.9. NVD always wins on a shared CVE id; entries without a CVE get a stable `WPV-` id.
+
+- Sweep: the universe is the slugs in `state/wporg.json` plus those already in `state/wpvuln.json`. Each slug is re-fetched every 7 days, so a daily run takes `ceil(N/7)` of them, oldest first (4 requests at a time).
+- Every response is validated (slug echo, https links on allowlisted hosts, control characters stripped, lengths capped) because our signature covers it afterwards. More than 20% failed slugs, or more than 30% of the existing rows of the swept slugs changing, fails the run instead of publishing.
+- The sweep runs only on a day that builds a fresh patch (never when an uploaded patch of today is reused) and is best effort: if it fails the release is built from NVD alone.
+
 ## Workflow
 
 `.github/workflows/update-cve-db.yml` runs daily at 03:17 UTC and on demand.
 
-- `build` job (no environment, read-only): `sync-feed`, `build-release`, then sign and verify with a throwaway key.
-- `publish` job (Environment `db-release`, `main` only, never on a dry run): signs with the production key, verifies, uploads patch and `full.json` first and the index last, then commits `state/`.
+- `build` job (no environment, read-only): `sync-feed`, `sync-wpvuln` (continue-on-error), `build-release` (`--extra` only if the candidate exists), then sign and verify with a throwaway key.
+- `publish` job (Environment `db-release`, `main` only, never on a dry run): signs with the production key, verifies, uploads patch and `full.json` first and the index last, then promotes the WPVulnerability state and commits `state/`.
 - Manual run: `workflow_dispatch` with `dry_run=true` builds everything and uploads the result as the `release` artifact without publishing; it works from any branch.
 - Actions are pinned by commit SHA; dependencies are installed with `uv sync --frozen` from the committed `uv.lock`.
 

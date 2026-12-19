@@ -419,3 +419,70 @@ def test_reused_patch_next_state_keeps_current_last_modified(tmp_path: Path) -> 
     nxt = _json(root / "out" / "sync.json")
     assert nxt["last_modified"] == "2026-12-18T01:02:03.000" and nxt["release_schema"] == 2
     assert _json(root / "state" / "sync.json")["last_modified"] == "2026-12-18T01:02:03.000"  # input untouched
+
+
+# ---- WPVulnerability extras (--extra through wpvuln.merge) ------------------------------------
+
+def _wpv(cve: str, slug: str, **extra: object) -> dict[str, object]:
+    return rec(cve, slug, cpe_vendor="wpvulnerability", match_confidence=0.9, exploit_refs=[], **extra)
+
+
+def _extra(path: Path, rows: list[dict[str, object]]) -> Path:
+    swept = sorted({("plugin", str(r["slug"])) for r in rows})
+    path.write_text(json.dumps({"date": "2026-12-19", "source": "wpvulnerability",
+                                "swept": [list(k) for k in swept], "upsert": rows}))
+    return path
+
+
+def _build_extra(patch: Path, root: Path, extra: Path | None) -> None:
+    release.build_release(patch, write_state(root / "state"), root / "out", BASE, write_keys(root / "keys"),
+                          BASE, False, NOW, extra=extra)
+    release.sign_index(root / "out" / "index.json", PEM)
+
+
+@respx.mock
+def test_extra_rows_are_merged_and_nvd_wins(tmp_path: Path) -> None:
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
+    respx.get(url__regex=r".*/patch-[0-9-]+\.json$").mock(return_value=httpx.Response(404))
+    root = tmp_path / "x"
+    root.mkdir()
+    patch = write_patch(root / "p.json", "2026-12-19", [rec("CVE-1", "a")])
+    extra = _extra(root / "wpv.json", [_wpv("CVE-1", "b"), _wpv("CVE-7", "b"), _wpv("WPV-abc", "b")])
+    _build_extra(patch, root, extra)
+    out = root / "out"
+    full = {(r["cve_id"], r["slug"]): r for r in _json(out / "full.json")["upsert"]}  # type: ignore[union-attr]
+    assert set(full) == {("CVE-1", "a"), ("CVE-7", "b"), ("WPV-abc", "b")}  # CVE-1 stays NVD's, not WPV's
+    assert full[("CVE-1", "a")]["cpe_vendor"] == "nvd-affected"
+    # the index hashes the merged patch bytes, and verify keeps checking them
+    entry = _json(out / "index.json")["patches"][-1]  # type: ignore[index]
+    assert entry["sha256"] == _sha((out / "patch-2026-12-19.json").read_bytes())  # type: ignore[index]
+    assert len(_json(out / "patch-2026-12-19.json")["upsert"]) == 3  # type: ignore[arg-type]
+    release.verify_release(out, KEYS)
+
+
+@respx.mock
+def test_extra_that_merge_refuses_fails_the_build(tmp_path: Path) -> None:
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
+    respx.get(url__regex=r".*/patch-[0-9-]+\.json$").mock(return_value=httpx.Response(404))
+    root = tmp_path / "bad"
+    root.mkdir()
+    patch = write_patch(root / "p.json", "2026-12-19", [rec("CVE-1", "a")])
+    bad = root / "wpv.json"
+    bad.write_text(json.dumps({"swept": [], "upsert": "nope"}))
+    with pytest.raises(ReleaseError):
+        _build_extra(patch, root, bad)
+
+
+@respx.mock
+def test_reused_patch_ignores_extras(tmp_path: Path) -> None:
+    out = _signed_previous(tmp_path, respx.mock)
+    serve(respx.mock, out)
+    uploaded = write_patch(tmp_path / "uploaded.json", "2026-12-19", [rec("CVE-OLD", "x")])
+    respx.get(f"{BASE}/patch-2026-12-19.json").mock(return_value=httpx.Response(200, content=uploaded.read_bytes()))
+    root, patch = _next_day(tmp_path)
+    extra = _extra(root / "wpv.json", [_wpv("CVE-9", "z")])
+    _build_extra(patch, root, extra)
+    o = root / "out"
+    assert (o / "patch-2026-12-19.json").read_bytes() == uploaded.read_bytes()
+    ids = [r["cve_id"] for r in _json(o / "full.json")["upsert"]]  # type: ignore[union-attr]
+    assert ids == ["CVE-1", "CVE-OLD"]

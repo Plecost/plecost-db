@@ -42,7 +42,7 @@ def _sha(b: bytes) -> str:
 
 
 def make_release(tmp: Path, name: str, date: str, upsert: list[dict[str, object]], delete: list[str],
-                 previous: Path | None) -> Path:
+                 previous: Path | None, extra: list[dict[str, object]] | None = None) -> Path:
     """build-release, sign-index and verify-release through the Typer CLI; returns the out dir."""
     root = tmp / name
     root.mkdir()
@@ -50,6 +50,12 @@ def make_release(tmp: Path, name: str, date: str, upsert: list[dict[str, object]
     write_state(root / "state")
     write_keys(root / "keys")
     out = root / "out"
+    extra_args: list[str] = []
+    if extra is not None:
+        cand = root / "wpvuln.json"
+        cand.write_text(json.dumps({"date": date, "source": "wpvulnerability", "upsert": extra,
+                                    "swept": sorted({("plugin", str(r["slug"])) for r in extra})}))
+        extra_args = ["--extra", str(cand)]
     runner = CliRunner()
     with respx.mock(assert_all_called=False) as router:
         if previous is None:
@@ -59,7 +65,7 @@ def make_release(tmp: Path, name: str, date: str, upsert: list[dict[str, object]
         router.get(url__regex=r".*/patch-[0-9-]+\.json$").mock(return_value=httpx.Response(404))
         r = runner.invoke(app, ["build-release", "--patch", str(patch), "--state-dir", str(root / "state"),
                                 "--out-dir", str(out), "--base-url", BASE, "--keys-dir", str(root / "keys"),
-                                "--mark-signed"])
+                                "--mark-signed", *extra_args])
     assert r.exit_code == 0, r.output
     r = runner.invoke(app, ["sign-index", "--index", str(out / "index.json")], env={"PLECOST_DB_SIGNING_KEY": PEM.decode()})
     assert r.exit_code == 0, r.output
@@ -164,6 +170,41 @@ async def test_real_release_artifacts(tmp_path: Path) -> None:
     assert len(_rows(tmp_path / "r.db")) <= index["full"]["records"]
 
 
+# ---- WPVulnerability rows + exploit_refs through the real consumer --------------------------
+
+WPV_ID = "WPV-0123456789abcdef0123"
+EXPLOIT = ["https://www.exploit-db.com/exploits/1"]
+WPV_EXTRA = [
+    rec("CVE-1", "a", cpe_vendor="wpvulnerability", match_confidence=0.9, exploit_refs=[]),  # NVD wins
+    rec("CVE-8", "w", end_excl="4.0", cpe_vendor="wpvulnerability", match_confidence=0.9, exploit_refs=[]),
+    rec(WPV_ID, "w", end_excl="5.0", cpe_vendor="wpvulnerability", match_confidence=0.9, exploit_refs=[]),
+]
+DAY2_EXPLOIT = [rec("CVE-1", "a", end_excl="3.0"), rec("CVE-4", "d", exploit_refs=EXPLOIT)]
+WPV_FINAL = [*FINAL, ("CVE-8", "w", "4.0"), (WPV_ID, "w", "5.0")]
+
+
+@pytest.fixture(scope="module")
+def wpv_release(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    tmp = tmp_path_factory.mktemp("wpvrel")
+    d1 = make_release(tmp, "d1", "2026-12-18", DAY1, [], None)
+    return make_release(tmp, "d2", "2026-12-19", DAY2_EXPLOIT, ["CVE-2"], d1, extra=WPV_EXTRA)
+
+
+async def test_current_plecost_applies_wpvulnerability_rows_and_exploit_refs(
+    wpv_release: Path, tmp_path: Path
+) -> None:
+    db = tmp_path / "w.db"
+    with respx.mock(assert_all_called=False) as router:
+        _mock(router, wpv_release)
+        await update_db(_url(db))
+    assert _rows(db) == WPV_FINAL
+    with sqlite3.connect(db) as con:
+        got = dict(con.execute("select cve_id, exploit_refs_json from normalized_vulns").fetchall())
+        vendor = con.execute("select cpe_vendor from normalized_vulns where cve_id='CVE-1'").fetchone()[0]
+    assert json.loads(got["CVE-4"]) == EXPLOIT and json.loads(got[WPV_ID]) == []
+    assert vendor == "nvd-affected"
+
+
 # ---- plecost 4.8.0 (what users run today) ----------------------------------------------------
 
 def _legacy_release(tmp: Path) -> Path:
@@ -214,3 +255,10 @@ def test_plecost_4_8_0_fresh_and_incremental_from_legacy_full(tmp_path: Path, le
     assert _legacy_rows(legacy_venv, new, inc) == expected
     # fresh install straight on the new release
     assert _legacy_rows(legacy_venv, new, tmp_path / "fresh.db") == expected
+
+
+def test_plecost_4_8_0_accepts_wpvulnerability_rows_and_exploit_refs(tmp_path: Path, legacy_venv: Path) -> None:
+    legacy = _legacy_release(tmp_path)
+    new = make_release(tmp_path, "newx", "2026-12-19", DAY2_EXPLOIT, ["CVE-2"], legacy, extra=WPV_EXTRA)
+    expected = sorted([list(r) for r in WPV_FINAL] + [["CVE-5", "e", "2.0"]])
+    assert _legacy_rows(legacy_venv, new, tmp_path / "x.db") == expected
