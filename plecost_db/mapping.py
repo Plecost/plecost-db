@@ -70,7 +70,7 @@ _COLLECTION_RE: Final = re.compile(r"wordpress\.org/(plugins|themes)", re.I)
 # --------------------------------------------------------------------------
 
 _VER = r"v?(\d+(?:\.\d+)*)"
-_RANGE_RE = re.compile(r"from\s+(n/a|\d+(?:\.\d+)*)\s+(?:through|to)\s+" + _VER, re.I)
+_RANGE_RE = re.compile(r"(?:from|versions?)\s+(n/a|\d+(?:\.\d+)*)\s+(?:through|to)\s+" + _VER, re.I)
 _RANGE_EXCL_RE = re.compile(r"from\s+(\d+(?:\.\d+)*)\s+to\s+(?:before|prior\s+to)\s+" + _VER, re.I)
 _END_INCL_RES = [
     re.compile(r"up\s+to,?\s+and\s+including,?\s+" + _VER, re.I),
@@ -371,8 +371,12 @@ def _cpe_slug(vendor: str, product: str) -> str:
     return CPE_SLUG_ALIASES.get((vendor.lower(), product.lower()), _canonical(product))
 
 
+# CNAs spell the core vendor differently: wordpress, "WordPress Foundation" (Wordfence), "WordPress.org", "Automattic" (Patchstack).
+_CORE_VENDORS: Final = frozenset({"wordpress", "wordpress foundation", "wordpress.org", "automattic", "n/a"})
+
+
 def _is_core_affected(a: Affected) -> bool:
-    return a.vendor.strip().lower() == "wordpress" and a.product.strip().lower() == "wordpress"
+    return a.vendor.strip().lower() in _CORE_VENDORS and a.product.strip().lower() == "wordpress"
 
 
 def _cpe_range(m_start_incl: str | None, m_start_excl: str | None, m_end_incl: str | None,

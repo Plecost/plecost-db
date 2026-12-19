@@ -90,6 +90,11 @@ CPE_SLUG_ALIASES: Final[dict[tuple[str, str], str]] = {
     ("holithemes", "click_to_chat"): "click-to-chat-for-whatsapp",
     ("givewp", "givewp"): "give",  # 46 CVEs of this CPE name wordpress.org/plugins/give in their references, none "givewp"
     ("google_xml_sitemaps_project", "google_xml_sitemaps"): "google-sitemap-generator",
+    # Ninja Forms: same affected product text as the ninjaforms:ninja_forms CVEs (references name ninja-forms) and
+    # WPVulnerability lists both CVEs under ninja-forms (CVE-2021-24381, CVE-2023-4109); one CVE per spelling, so
+    # the "two CVEs" bar above is met by the shared product text instead.
+    ("ninjaforms", "contact_form"): "ninja-forms",
+    ("ninjaforms", "ninja_forms_contact_form"): "ninja-forms",
 }
 
 # (vendor, product) pairs whose canonical slug is ANOTHER vendor's plugin and whose real slug is unknown: never mapped to

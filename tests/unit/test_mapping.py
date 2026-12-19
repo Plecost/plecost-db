@@ -197,6 +197,33 @@ def test_core_by_affected_vendor_and_product() -> None:
     assert (rec["slug"], rec["software_type"], rec["version_end_excl"]) == ("wordpress", "core", "6.5.1")
 
 
+@pytest.mark.parametrize("vendor", ["WordPress Foundation", "WordPress.org", "Automattic", "n/a"])
+def test_core_by_affected_with_cna_vendor_spellings(vendor: str) -> None:  # CVE-2026-114570, CVE-2026-66666
+    c = cve(affected=(aff("WordPress", vs("6.6", lte="6.6.9"), vendor=vendor),))
+    rec = one(map_cve(c, FakeOracle()))
+    assert (rec["slug"], rec["software_type"], rec["version_start_incl"], rec["version_end_incl"]) == (
+        "wordpress", "core", "6.6", "6.6.9")
+
+
+def test_core_product_of_a_third_party_vendor_is_not_core() -> None:
+    c = cve(affected=(aff("WordPress", vs("0", lt="1.2"), vendor="Some Agency"),))
+    assert map_cve(c, FakeOracle()).records == ()
+
+
+def test_description_range_with_versions_wording_keeps_its_start() -> None:  # CVE-2026-3906
+    b = version_bounds("WordPress core is vulnerable in versions 6.9 through 6.9.1.")
+    assert b is not None and (b["version_start_incl"], b["version_end_incl"]) == ("6.9", "6.9.1")
+    assert version_bounds("all versions through 5.2") == {
+        "version_start_incl": None, "version_start_excl": None, "version_end_incl": "5.2", "version_end_excl": None}
+
+
+def test_ninjaforms_cpe_spellings_alias_to_ninja_forms() -> None:  # CVE-2021-24381, CVE-2023-4109
+    for product in ("contact_form", "ninja_forms_contact_form"):
+        c = cve(cpe=(cpe(product, vendor="ninjaforms", ee="3.5.8.2"),))
+        rec = one(map_cve(c, FakeOracle({"ninja-forms": "plugin"})))
+        assert (rec["slug"], rec["version_end_excl"]) == ("ninja-forms", "3.5.8.2")
+
+
 def test_core_by_description_not_when_plugin_wording() -> None:
     res = map_cve(cve("The Foo plugin for WordPress through 1.0 is vulnerable"), FakeOracle())
     assert res.records == ()
