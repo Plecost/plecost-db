@@ -535,3 +535,90 @@ def test_wordpress_plugin_reference_is_never_not_wp_component() -> None:
 def test_wordpress_export_without_plugin_wording_stays_not_wp_component() -> None:
     res = map_cve(cve("Pelican imports a WordPress XML export unsafely."), FakeOracle())
     assert res == MapResult((), "not-wp-component", False)
+
+
+# --- mapping audit 2026-12-19: CPE product that is a DIFFERENT wordpress.org plugin, Pro/free range mixing ---
+
+
+def _edition_cpe(product: str, edition: str, *, vendor: str = "v", ee: str | None = None) -> CpeMatch:
+    return CpeMatch(f"cpe:2.3:a:{vendor}:{product}:*:*:*:*:{edition}:wordpress:*:*", None, None, None, ee)
+
+
+def test_cpe_alias_replaces_colliding_slug() -> None:  # CVE-2021-24891: website_builder is Elementor, not website-builder
+    c = cve("The Elementor Website Builder WordPress plugin before 3.4.8 has DOM XSS",
+            cpe=(cpe("website_builder", vendor="elementor", ee="3.4.8"),))
+    res = map_cve(c, FakeOracle({"website-builder": "plugin", "elementor": "plugin"}))
+    assert [(r["slug"], r["version_end_excl"]) for r in res.records] == [("elementor", "3.4.8")]
+    assert "elementor" in candidates(c)[0]
+
+
+def test_lone_reference_slug_beats_colliding_cpe_slug() -> None:  # CVE-2020-11514: seo is not seo-by-rank-math
+    c = cve("The Rank Math SEO plugin for WordPress before 1.0.41 allows XSS.", (WP_ORG + "seo-by-rank-math/",),
+            cpe=(cpe("seo", vendor="unlisted", ee="1.0.41"),))
+    res = map_cve(c, FakeOracle({"seo": "plugin", "seo-by-rank-math": "plugin"}))
+    assert [(r["slug"], r["version_end_excl"], r["cpe_vendor"]) for r in res.records] == [
+        ("seo-by-rank-math", "1.0.41", "nvd-reference")]
+
+
+def test_reference_slug_unconfirmed_still_wins_over_colliding_cpe() -> None:  # premium plugin: absent on wp.org
+    c = cve("Bit Form Pro bitformpro allows ACL bypass.", ("https://patchstack.com/database/plugin/bitformpro/vuln",),
+            cpe=(cpe("bit_form", vendor="bitapps", ei="2.6.4"),))
+    res = map_cve(c, FakeOracle({"bit-form": "plugin", "bitformpro": "absent"}))
+    assert [r["slug"] for r in res.records] == ["bitformpro"]
+
+
+def test_several_reference_slugs_pick_the_confirmed_one() -> None:  # CVE-2023-41805: astra-sites + premium astra-pro-sites
+    c = cve("Starter Templates plugin <= 3.2.4 CSRF.", (WP_ORG + "astra-sites/", WP_ORG + "astra-pro-sites/"),
+            cpe=(cpe("starter_templates", vendor="brainstormforce", ei="3.2.4"),))
+    res = map_cve(c, FakeOracle({"starter-templates": "plugin", "astra-sites": "plugin", "astra-pro-sites": "absent"}))
+    assert [r["slug"] for r in res.records] == ["astra-sites"]
+
+
+def test_cpe_slug_kept_when_the_reference_agrees_or_several_cpe_targets() -> None:
+    c = cve("Foo plugin before 2.0 XSS", (WP_ORG + "foo/",), cpe=(cpe("foo", ee="2.0"),))
+    assert [r["slug"] for r in map_cve(c, FakeOracle({"foo": "plugin"})).records] == ["foo"]
+    c2 = cve("Foo and Bar plugins before 2.0 XSS", (WP_ORG + "other/",), cpe=(cpe("foo", ee="2.0"), cpe("bar", ee="2.0")))
+    res = map_cve(c2, FakeOracle({"foo": "plugin", "bar": "plugin", "other": "plugin"}))
+    assert [r["slug"] for r in res.records] == ["bar", "foo"]
+
+
+def test_pro_edition_cpe_never_gives_the_free_slug_a_range() -> None:  # CVE-2020-11738
+    c = cve("The Duplicator plugin before 1.3.28 for WordPress (and Duplicator Pro before 3.8.7.1) allows traversal",
+            cpe=(_edition_cpe("duplicator", "lite", ee="1.3.28"), _edition_cpe("duplicator", "pro", ee="3.8.7.1")))
+    res = map_cve(c, FakeOracle({"duplicator": "plugin"}))
+    assert [(r["slug"], r["version_end_excl"]) for r in res.records] == [("duplicator", "1.3.28")]
+
+
+def test_pro_only_cpe_is_premium_unresolved() -> None:  # CVE-2023-33309
+    c = cve("The Duplicator Pro plugin for WordPress before 4.5.11.1 has XSS", cpe=(_edition_cpe("duplicator", "pro", ee="4.5.11.1"),))
+    res = map_cve(c, FakeOracle({"duplicator": "plugin"}))
+    assert res.records == () and res.reason == "premium-unresolved" and res.wp_component
+
+
+def test_pro_product_name_is_not_mapped_to_the_free_slug() -> None:  # CVE-2024-4107: Elementor Pro
+    c = cve("The Elementor Website Builder Pro plugin for WordPress is vulnerable to XSS in versions up to 3.21.0",
+            cpe=(cpe("website_builder", vendor="elementor", ei="3.21.0"),))
+    res = map_cve(c, FakeOracle({"elementor": "plugin", "website-builder": "plugin"}))
+    assert res.records == () and res.reason == "premium-unresolved"
+
+
+def test_pro_slug_keeps_its_own_pro_product() -> None:
+    c = cve("Bit Form Pro allows ACL bypass. This issue affects Bit Form Pro: from n/a through 2.6.4.", (WP_ORG + "bitformpro/",),
+            affected=(aff("Bit Form Pro", vs("0", lte="2.6.4"), pkg="bitformpro"),))
+    assert [r["slug"] for r in map_cve(c, FakeOracle({"bitformpro": "plugin"})).records] == ["bitformpro"]
+
+
+def test_description_with_one_bound_per_edition_gives_the_free_range() -> None:  # CVE-2023-6114
+    c = cve("The Duplicator WordPress plugin before 1.5.7.1, Duplicator Pro WordPress plugin before 4.5.14.2 does not "
+            "disallow listing the tmp directory", (WP_ORG + "duplicator/",),
+            affected=(aff("Duplicator", vs("4.5.14.2", lt="4.5.14.2")),))
+    res = map_cve(c, FakeOracle({"duplicator": "plugin"}))
+    assert [(r["slug"], r["version_end_excl"]) for r in res.records] == [("duplicator", "1.5.7.1")]
+
+
+def test_free_desc_range_needs_a_pro_and_a_free_bound() -> None:
+    assert mapping._free_desc_range("Foo before 1.0, Foo Pro before 2.0") == _R(ee="1.0")
+    assert mapping._free_desc_range("Foo up to, and including, 1.0 and Foo Premium before 2.0") == _R(ei="1.0")
+    assert mapping._free_desc_range("Foo before 1.0") is None
+    assert mapping._free_desc_range("Foo Pro before 2.0") is None
+    assert mapping._free_desc_range("Foo before 1.0 and Bar before 2.0") is None

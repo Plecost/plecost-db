@@ -23,6 +23,7 @@ from typing import Final, NamedTuple
 
 from packaging.version import InvalidVersion, Version
 
+from plecost_db.cpe_aliases import CPE_SLUG_ALIASES
 from plecost_db.model import Affected, Cve, MapResult, Record, SlugOracle, SoftwareType, VersionSpec
 
 UNMAPPED_REASONS: Final[frozenset[str]] = frozenset(
@@ -250,6 +251,36 @@ def _desc_range(desc: str) -> _R | None:
     return _R(b["version_start_incl"], b["version_start_excl"], b["version_end_incl"], b["version_end_excl"])
 
 
+_PRO_WORD = re.compile(r"\b(?:Pro|Premium)\b")
+_PRO_NAME = re.compile(r"(?:\b(?:Pro|Premium)|\((?:Pro|Premium)\))\s*(?:(?:WordPress\s+)?(?:plugin|theme|add-?on))?\s*$", re.I)
+_PRO_SLUG = re.compile(r"pro$|premium$|(?:^|-)(?:pro|premium)(?:-|$)")
+
+
+def _free_desc_range(desc: str) -> _R | None:
+    """Free product's range when the description gives one end bound per edition ("X before 1.3, X Pro before 3.8")."""
+    found: dict[int, tuple[int, bool, str]] = {}  # position of the version -> (match start, inclusive, version)
+    for incl, rxs in ((True, _END_INCL_RES), (False, _END_EXCL_RES)):
+        for rx in rxs:
+            for m in rx.finditer(desc):
+                found.setdefault(m.start(1), (m.start(), incl, m.group(1)))
+    prev, free, pro = 0, [], 0
+    for pos in sorted(found):
+        start, incl, ver = found[pos]
+        if _PRO_WORD.search(desc[prev:start]):
+            pro += 1
+        else:
+            free.append((incl, ver))
+        prev = pos + len(ver)
+    if len(free) != 1 or not pro:
+        return None
+    return _R(ei=free[0][1]) if free[0][0] else _R(ee=free[0][1])
+
+
+def _pro_only(name: str, slug: str) -> bool:
+    """The advisory names a Pro/Premium product and the slug is not itself a pro slug: not the free plugin."""
+    return bool(_PRO_NAME.search(name.strip())) and not _PRO_SLUG.search(slug)
+
+
 # --------------------------------------------------------------------------
 # Targets
 # --------------------------------------------------------------------------
@@ -286,12 +317,24 @@ def _parse_cpe(cpe: str) -> tuple[str, str, str, str]:
     return parts[3], parts[4], parts[5], parts[10]
 
 
+def _cpe_edition(cpe: str) -> str:
+    """sw_edition of a CPE 2.3 URI ("lite", "pro", ...), lowercased, or ""."""
+    parts = cpe.split(":")
+    return parts[9].lower() if len(parts) >= 13 else ""
+
+
+_PRO_EDITIONS: Final = frozenset({"pro", "premium", "professional", "enterprise", "business", "commercial", "plus"})
 _PRERELEASE_RE = re.compile(r":(?:alpha|beta|rc)\d*:", re.I)
 _CPE_WP_TARGETS: Final = frozenset({"wordpress", "wordpress_plugin", "wordpress_theme", "*"})
 
 
 def _canonical(product: str) -> str:
     return re.sub(r"[_\s]+", "-", product.lower()).strip("-")
+
+
+def _cpe_slug(vendor: str, product: str) -> str:
+    """Slug of a CPE product: the audited alias when NVD's spelling is not the wordpress.org slug."""
+    return CPE_SLUG_ALIASES.get((vendor.lower(), product.lower()), _canonical(product))
 
 
 def _is_core_affected(a: Affected) -> bool:
@@ -345,9 +388,9 @@ def candidates(cve: Cve) -> tuple[frozenset[str], frozenset[str]]:
     """(slugs, names) the oracle must resolve before map_cve."""
     slugs = {s for s, _ in _pkg_slugs(cve)} | {s for s, _ in _ref_slugs(cve)}
     for m in cve.cpe_matches:
-        _, product, _, target = _parse_cpe(m.criteria)
+        vendor, product, _, target = _parse_cpe(m.criteria)
         if product and product != "*" and target.lower() in _CPE_WP_TARGETS and product.lower() != "wordpress":
-            c = _canonical(product)
+            c = _cpe_slug(vendor, product)
             if _SLUG_OK.match(c):
                 slugs.add(c)
     return frozenset(slugs), frozenset(_names(cve) if NAME_TIER_ENABLED else ())
@@ -393,7 +436,9 @@ def _build_targets(cve: Cve, oracle: SlugOracle) -> tuple[dict[str, _Target], bo
         if target_sw.lower() not in _CPE_WP_TARGETS:
             continue
         wp_signal = wp_signal or target_sw.lower() != "*"
-        canon = _canonical(product)
+        if _cpe_edition(m.criteria) in _PRO_EDITIONS:
+            continue  # a Pro/Premium edition is another product: its range never applies to the free slug
+        canon = _cpe_slug(vendor, product)
         kind = oracle.kind(canon) if _SLUG_OK.match(canon) else "unknown"
         if kind in _CONFIRMED:
             hint: SoftwareType = "theme" if target_sw.lower() == "wordpress_theme" else "plugin"
@@ -407,6 +452,19 @@ def _build_targets(cve: Cve, oracle: SlugOracle) -> tuple[dict[str, _Target], bo
 
     def non_core() -> bool:
         return any(t.sw_type != "core" for t in targets.values())
+
+    # The advisory's own slug (packageName, else reference URLs) beats a lone CPE product that is a DIFFERENT
+    # wordpress.org plugin ("seo" is not seo-by-rank-math, "website_builder" is Elementor): ranges stay the CPE's.
+    named = _pkg_slugs(cve) or _ref_slugs(cve)
+    plugin_targets = [t for t in targets.values() if t.sw_type != "core"]
+    if len(plugin_targets) == 1 and named and plugin_targets[0].slug not in {s for s, _ in named}:
+        pick = named if len(named) == 1 else [n for n in named if oracle.kind(n[0]) in _CONFIRMED]
+        if len(pick) == 1:
+            old_t = targets.pop(plugin_targets[0].slug)
+            slug, path_type = pick[0]
+            kind = oracle.kind(slug)
+            _add(targets, _Target(slug, _resolve_type(path_type, desc, kind), _slug_conf(kind),
+                                  "nvd-reference", slug, old_t.ranges))
 
     # 3. packageName under a wordpress.org collection URL
     pkg = _pkg_slugs(cve)
@@ -527,7 +585,7 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
     desc = " ".join(cve.description.split())[:2000].rstrip(".")
     severity = cve.severity if cve.severity in _SEVERITIES else "MEDIUM"
     records: list[Record] = []
-    saw_bad = False
+    saw_bad = pro_dropped = False
     others = [a for a in cve.affected if not _is_core_affected(a)]
     for slug in sorted(targets):
         t = targets[slug]
@@ -537,6 +595,10 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
             entries = [a for a in others if a.package_name == slug or _canonical(a.product) == slug]
             if not entries and sum(1 for x in targets.values() if x.sw_type != "core") == 1:
                 entries = others
+        name = _target_name(cve, t, entries)
+        if t.sw_type != "core" and _pro_only(name, slug):
+            pro_dropped = True
+            continue
         ranges = [r for r in t.ranges if _valid(r) and r != _R()]
         saw_bad = saw_bad or any(not _valid(r) for r in t.ranges)
         if not ranges:
@@ -544,6 +606,9 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
             saw_bad = saw_bad or bad
             ranges = struct
             d = _desc_range(cve.description) if len(targets) == 1 else None
+            free = _free_desc_range(cve.description) if d is None and len(targets) == 1 else None
+            if free is not None and _valid(free):
+                ranges = [free]  # structured data lumps the editions together: the free bound is in the text
             if d is not None and _valid(d):
                 # Same end version, only inclusivity differs: the description's "before/<" wording is a fixed
                 # version, so the exclusive end wins (else the fixed release is reported vulnerable).
@@ -555,7 +620,6 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
             continue
         final = _hull(ranges)
         conf = round(t.conf - 0.05 if len(ranges) > 1 else t.conf, 2)
-        name = _target_name(cve, t, entries)
         rec: Record = {
             "cve_id": cve.id, "software_type": t.sw_type, "slug": slug,
             "cpe_vendor": t.vendor, "cpe_product": t.product, "match_confidence": conf,
@@ -570,5 +634,7 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
         if _validate(rec):
             records.append(rec)
     if not records:
+        if pro_dropped:
+            return MapResult((), "premium-unresolved", True)
         return MapResult((), "bad-version" if saw_bad else "no-version", True)
     return MapResult(tuple(records), "", True)
