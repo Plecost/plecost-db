@@ -23,7 +23,7 @@ from typing import Final, NamedTuple
 
 from packaging.version import InvalidVersion, Version
 
-from plecost_db.cpe_aliases import CPE_SLUG_ALIASES
+from plecost_db.cpe_aliases import CPE_NOT_THAT_SLUG, CPE_SLUG_ALIASES
 from plecost_db.model import Affected, Cve, MapResult, Record, SlugOracle, SoftwareType, VersionSpec
 
 UNMAPPED_REASONS: Final[frozenset[str]] = frozenset(
@@ -46,7 +46,11 @@ _REF_PATTERNS: Final[list[tuple[re.Pattern[str], SoftwareType]]] = [
     (re.compile(r"wordpress\.org/themes/" + _SLUG + r"(?:[/?#]|$)"), "theme"),
     (re.compile(r"plugins\.trac\.wordpress\.org/(?:browser|changeset/[^/]+)/" + _SLUG + r"(?:[/?#]|$)"), "plugin"),
     (re.compile(r"themes\.trac\.wordpress\.org/(?:browser|changeset/[^/]+)/" + _SLUG + r"(?:[/?#]|$)"), "theme"),
+    (re.compile(r"plugins\.trac\.wordpress\.org/changeset\?[^#]*?(?:new|old)=\d+%40" + _SLUG + r"(?:%2F|&|#|$)"), "plugin"),
+    (re.compile(r"themes\.trac\.wordpress\.org/changeset\?[^#]*?(?:new|old)=\d+%40" + _SLUG + r"(?:%2F|&|#|$)"), "theme"),
     (re.compile(r"plugins\.svn\.wordpress\.org/" + _SLUG + r"/"), "plugin"),
+    (re.compile(r"patchstack\.com/database/vulnerability/" + _SLUG + r"/wordpress-[^/?#]*?-theme-", re.I), "theme"),
+    (re.compile(r"patchstack\.com/database/vulnerability/" + _SLUG + r"/", re.I), "plugin"),
     (re.compile(r"patchstack\.com/database/(?:wordpress/)?plugin/" + _SLUG + r"/", re.I), "plugin"),
     (re.compile(r"patchstack\.com/database/(?:wordpress/)?theme/" + _SLUG + r"/", re.I), "theme"),
 ]
@@ -436,6 +440,8 @@ def _build_targets(cve: Cve, oracle: SlugOracle) -> tuple[dict[str, _Target], bo
         if target_sw.lower() not in _CPE_WP_TARGETS:
             continue
         wp_signal = wp_signal or target_sw.lower() != "*"
+        if (vendor.lower(), product.lower()) in CPE_NOT_THAT_SLUG:
+            continue
         if _cpe_edition(m.criteria) in _PRO_EDITIONS:
             continue  # a Pro/Premium edition is another product: its range never applies to the free slug
         canon = _cpe_slug(vendor, product)

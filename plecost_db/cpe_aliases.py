@@ -4,6 +4,7 @@ NVD names CPE products with their own spelling ("website_builder" for Elementor,
 canonical product string happens to be ANOTHER wordpress.org slug (the oracle confirms it), the mapper would
 attribute the CVE to that unrelated plugin. Every entry here was found in the 2002 backfill (tools/mapping-audit-2026-12-19.md):
 at least two CVEs whose own wordpress.org/patchstack reference URLs name this slug, none naming the canonical one.
+The last six also have WPVulnerability agreeing (it lists the CVE under the alias and none under the canonical slug).
 Add a pair only with that evidence; a pair whose CVEs disagree on the slug must not be listed.
 """
 from __future__ import annotations
@@ -79,4 +80,26 @@ CPE_SLUG_ALIASES: Final[dict[tuple[str, str], str]] = {
     ("wpwax", "team"): "adl-team",
     ("wpwhitesecurity", "wp_activity_log"): "wp-security-audit-log",
     ("yotuwp", "video_gallery"): "yotuwp-easy-youtube-embed",
+    ("brainstormforce", "starter_templates"): "astra-sites",
+    ("ays-pro", "photo_gallery"): "gallery-photo-gallery",
+    ("heateor", "social_login"): "heateor-social-login",
+    ("agilelogix", "store_locator"): "agile-store-locator",
+    ("total-soft", "video_gallery"): "gallery-videos",
+    ("wow-company", "button_generator"): "button-generation",
 }
+
+# (vendor, product) pairs whose canonical slug is ANOTHER vendor's plugin and whose real slug is unknown: never mapped to
+# that slug. Evidence: >= 3 CVEs of the pair, none listed by WPVulnerability under the slug while it tracks the slug's
+# own CVEs (tools/mapping-audit-2026-12-19.md). The CVE then falls to the packageName/reference tiers or stays unmapped.
+CPE_NOT_THAT_SLUG: Final[frozenset[tuple[str, str]]] = frozenset({
+    ("inisev", "redirection"),
+    ("bestwebsoft", "gallery"),
+    ("wpdevart", "gallery"),
+    ("wpbakery", "page_builder"),
+    ("10web", "slider"),
+    ("pickplugins", "team_showcase"),
+    ("ays-pro", "popup_box"),
+    ("nicdark", "cost_calculator"),
+    ("logichunt", "logo_slider"),
+    ("wp-dreams", "ajax_search"),
+})

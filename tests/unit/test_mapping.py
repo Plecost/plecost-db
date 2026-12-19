@@ -622,3 +622,28 @@ def test_free_desc_range_needs_a_pro_and_a_free_bound() -> None:
     assert mapping._free_desc_range("Foo before 1.0") is None
     assert mapping._free_desc_range("Foo Pro before 2.0") is None
     assert mapping._free_desc_range("Foo before 1.0 and Bar before 2.0") is None
+
+
+def test_trac_changeset_query_and_patchstack_vulnerability_urls_carry_the_slug() -> None:
+    changeset = ("https://plugins.trac.wordpress.org/changeset?sfp_email=&sfph_mail=&reponame=&new=3019572"
+                 "%40contact-form-7-dynamic-text-extension%2Ftrunk&old=2968460%40contact-form-7-dynamic-text-extension%2Ftrunk")
+    assert slug_from_refs([changeset]) == ("contact-form-7-dynamic-text-extension", "plugin")
+    assert slug_from_refs([changeset.replace("plugins.", "themes.")]) == ("contact-form-7-dynamic-text-extension", "theme")
+    ps = "https://patchstack.com/database/vulnerability/saphali-woocommerce-lite/wordpress-saphali-woocommerce-lite-plugin-1-8-13-csrf"
+    assert slug_from_refs([ps]) == ("saphali-woocommerce-lite", "plugin")
+    assert slug_from_refs([ps.replace("lite/wordpress-saphali-woocommerce-lite-plugin", "lite/wordpress-astra-theme")]) == (
+        "saphali-woocommerce-lite", "theme")
+
+
+def test_addon_reference_slug_beats_host_plugin_cpe() -> None:  # CVE-2023-25788: Saphali Woocommerce Lite is not woocommerce
+    c = cve("CSRF vulnerability in Saphali Saphali Woocommerce Lite plugin <= 1.8.13 versions",
+            ("https://patchstack.com/database/vulnerability/saphali-woocommerce-lite/wordpress-saphali-woocommerce-lite-plugin-1-8-13-csrf",),
+            cpe=(cpe("woocommerce", vendor="saphali", ei="1.8.13"),))
+    res = map_cve(c, FakeOracle({"woocommerce": "plugin", "saphali-woocommerce-lite": "absent"}))
+    assert [r["slug"] for r in res.records] == ["saphali-woocommerce-lite"]
+
+
+def test_cpe_pair_known_not_to_be_that_slug_is_unmapped() -> None:  # wpbakery:page_builder is not SiteOrigin's page-builder
+    c = cve("The WPBakery Page Builder plugin for WordPress before 6.0 allows XSS.", cpe=(cpe("page_builder", vendor="wpbakery", ee="6.0"),))
+    res = map_cve(c, FakeOracle({"page-builder": "plugin"}))
+    assert res.records == () and res.wp_component
