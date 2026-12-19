@@ -58,6 +58,7 @@ _COLLECTION_RE: Final = re.compile(r"wordpress\.org/(plugins|themes)", re.I)
 
 _VER = r"v?(\d+(?:\.\d+)*)"
 _RANGE_RE = re.compile(r"from\s+(n/a|\d+(?:\.\d+)*)\s+(?:through|to)\s+" + _VER, re.I)
+_RANGE_EXCL_RE = re.compile(r"from\s+(\d+(?:\.\d+)*)\s+to\s+(?:before|prior\s+to)\s+" + _VER, re.I)
 _END_INCL_RES = [
     re.compile(r"up\s+to,?\s+and\s+including,?\s+" + _VER, re.I),
     re.compile(r"(?:<=|&lt;=|\u2264)\s*" + _VER),
@@ -79,6 +80,8 @@ _WF_CLASS = re.compile(r"is vulnerable to (.+?)(?= in all versions| in versions|
 _PS_CLASS = re.compile(r"^(.+?) vulnerability in ")
 _WPS_CLASS = re.compile(r"\b(?:before|prior to|through|up to)\s+v?\d[\w.\-]*\s*,?\s*(.*)", re.I | re.S)
 _CVE_ID = re.compile(r"CVE-\d{4}-\d+", re.I)
+_WP_REF_RE = re.compile(r"wordpress[-_ ]?plugin|wordpress\.org", re.I)
+_WP_PLUGIN_WORDS = re.compile(r"(?=.*\bWordPress\b)(?=.*\bplugin\b)", re.I | re.S)
 
 
 def slug_from_refs(refs: list[str]) -> tuple[str, SoftwareType] | None:
@@ -102,6 +105,12 @@ def version_bounds(desc: str) -> dict[str, str | None] | None:
         if m.group(1).lower() != "n/a" and m.group(1) != "0":
             out["version_start_incl"] = m.group(1)
         out["version_end_incl"] = m.group(2)
+        return out
+    m = _RANGE_EXCL_RE.search(desc)
+    if m:
+        if m.group(1) != "0":
+            out["version_start_incl"] = m.group(1)
+        out["version_end_excl"] = m.group(2)
         return out
     incl = {m2.group(1) for r in _END_INCL_RES for m2 in r.finditer(desc)}
     excl = {m2.group(1) for r in _END_EXCL_RES for m2 in r.finditer(desc)}
@@ -507,7 +516,9 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
         return MapResult((), "rejected", False)
     targets, wp_signal = _build_targets(cve, oracle)
     desc_wording = bool(_PLUGIN_RE.search(cve.description) or _THEME_RE.search(cve.description))
-    wp_component = bool(targets) or wp_signal or desc_wording
+    # WordPress-plugin wording outside the strict "X plugin for WordPress" forms: never "not a WP component"
+    wp_word = bool(_WP_PLUGIN_WORDS.search(cve.description) or any(_WP_REF_RE.search(u) for u in cve.references))
+    wp_component = bool(targets) or wp_signal or desc_wording or wp_word
     if not targets:
         if not wp_component:
             return MapResult((), "not-wp-component", False)
@@ -534,7 +545,11 @@ def map_cve(cve: Cve, oracle: SlugOracle) -> MapResult:
             ranges = struct
             d = _desc_range(cve.description) if len(targets) == 1 else None
             if d is not None and _valid(d):
-                ranges = ranges + [d]  # structured vs description: the wider one wins in the hull
+                # Same end version, only inclusivity differs: the description's "before/<" wording is a fixed
+                # version, so the exclusive end wins (else the fixed release is reported vulnerable).
+                ranges = [r._replace(ei=None, ee=d.ee) if d.ee and r.ei == d.ee and r.ee is None else r
+                          for r in ranges]
+                ranges = ranges + [d]  # otherwise structured vs description: the wider one wins in the hull
         ranges = list(dict.fromkeys(ranges))
         if not ranges:
             continue

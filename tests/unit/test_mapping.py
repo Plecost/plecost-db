@@ -486,3 +486,43 @@ def test_real_kev_fixture_sets_flags() -> None:
     assert c.in_kev
     res = map_cve(c, FakeOracle({s: "plugin" for s in candidates(c)[0]}))
     assert all(r["kev"] and r["has_exploit"] for r in res.records)
+
+
+def test_description_compound_range_from_to_before() -> None:
+    assert version_bounds("Foo is a WordPress plugin. From 2.3.7 to before 5.8.1, XSS.") == {
+        "version_start_incl": "2.3.7", "version_start_excl": None,
+        "version_end_incl": None, "version_end_excl": "5.8.1",
+    }
+
+
+def test_structured_comma_range_keeps_both_bounds_against_description() -> None:
+    c = cve("Foo is a WordPress plugin. From 2.3.7 to before 5.8.1, XSS.", (WP_ORG + "foo/",),
+            affected=(aff("foo", vs(">= 2.3.7, < 5.8.1")),))
+    rec = map_cve(c, FakeOracle({"foo": "plugin"})).records[0]
+    assert (rec["version_start_incl"], rec["version_end_excl"], rec["version_end_incl"]) == ("2.3.7", "5.8.1", None)
+
+
+def test_same_end_version_description_exclusive_beats_structured_inclusive() -> None:
+    c = cve("Foo allows XSS. This issue affects Foo: from n/a through < 1.3.0.", (WP_ORG + "foo/",),
+            affected=(aff("Foo", vs("0", lte="1.3.0"), pkg="foo"),))
+    rec = map_cve(c, FakeOracle({"foo": "plugin"})).records[0]
+    assert (rec["version_end_excl"], rec["version_end_incl"]) == ("1.3.0", None)
+
+
+def test_different_end_versions_still_widest_wins() -> None:
+    c = cve("Foo allows XSS. This issue affects Foo: from n/a through < 1.3.0.", (WP_ORG + "foo/",),
+            affected=(aff("Foo", vs("0", lte="1.4.0"), pkg="foo"),))
+    rec = map_cve(c, FakeOracle({"foo": "plugin"})).records[0]
+    assert (rec["version_end_excl"], rec["version_end_incl"]) == (None, "1.4.0")
+
+
+def test_wordpress_plugin_reference_is_never_not_wp_component() -> None:
+    c = cve("Faust.js is a toolkit with a WordPress side.", ("https://github.com/o/r/releases/tag/@faustwp/wordpress-plugin@1.8.12",),
+            affected=(aff("faustjs"),))
+    res = map_cve(c, FakeOracle())
+    assert res.reason == "premium-unresolved" and res.wp_component
+
+
+def test_wordpress_export_without_plugin_wording_stays_not_wp_component() -> None:
+    res = map_cve(cve("Pelican imports a WordPress XML export unsafely."), FakeOracle())
+    assert res == MapResult((), "not-wp-component", False)
