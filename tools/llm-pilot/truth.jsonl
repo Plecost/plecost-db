@@ -1,0 +1,100 @@
+{"cve_id": "CVE-2026-109936", "slug": "otter-blocks", "type": "plugin", "evidence": "https://wordpress.org/plugins/otter-blocks/", "closed": false}
+{"cve_id": "CVE-2026-110692", "slug": "powerpack-lite-for-elementor", "type": "plugin", "evidence": "https://wordpress.org/plugins/powerpack-lite-for-elementor/", "closed": false}
+{"cve_id": "CVE-2026-16054", "slug": "drag-and-drop-multiple-file-upload-for-woocommerce", "type": "plugin", "evidence": "https://wordpress.org/plugins/drag-and-drop-multiple-file-upload-for-woocommerce/", "closed": false}
+{"cve_id": "CVE-2026-8322", "slug": "none", "type": null, "evidence": "https://wpdatatables.com/help/whats-new-changelog/"}
+{"cve_id": "CVE-2026-4815", "slug": "none", "type": null, "evidence": "https://www.incibe.es/en/incibe-cert/notices/aviso/multiple-vulnerabilities-support-board-schiocco"}
+{"cve_id": "CVE-2026-11588", "slug": "eonsr-aeo-agent", "type": "plugin", "evidence": "https://wordpress.org/plugins/eonsr-aeo-agent/", "closed": false}
+{"cve_id": "CVE-2026-76555", "slug": "wp-import-export-lite", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-import-export-lite/", "closed": false}
+{"cve_id": "CVE-2026-90965", "slug": "essential-real-estate", "type": "plugin", "evidence": "https://wordpress.org/plugins/essential-real-estate/", "closed": false}
+{"cve_id": "CVE-2026-119033", "slug": "schema-and-structured-data-for-wp", "type": "plugin", "evidence": "https://wordpress.org/plugins/schema-and-structured-data-for-wp/", "closed": false}
+{"cve_id": "CVE-2026-103331", "slug": "unipay-payment-gateway-for-woocommerce", "type": "plugin", "evidence": "https://wordpress.org/plugins/unipay-payment-gateway-for-woocommerce/", "closed": false}
+{"cve_id": "CVE-2026-14853", "slug": "none", "type": null, "evidence": "https://woocommerce.com/products/woocommerce-bookings/"}
+{"cve_id": "CVE-2026-15151", "slug": "restaurant-reservations", "type": "plugin", "evidence": "https://wordpress.org/plugins/restaurant-reservations/", "closed": false}
+{"cve_id": "CVE-2026-85132", "slug": "gdpr-cookie-consent", "type": "plugin", "evidence": "https://wordpress.org/plugins/gdpr-cookie-consent/", "closed": false}
+{"cve_id": "CVE-2026-86833", "slug": "metform", "type": "plugin", "evidence": "https://wordpress.org/plugins/metform/", "closed": false}
+{"cve_id": "CVE-2026-120407", "slug": "contact-form-7", "type": "plugin", "evidence": "https://wordpress.org/plugins/contact-form-7/", "closed": false}
+{"cve_id": "CVE-2026-6419", "slug": "none", "type": null, "evidence": "https://wishlistmember.com/"}
+{"cve_id": "CVE-2026-2687", "slug": "reading-progress-bar", "type": "plugin", "evidence": "https://wordpress.org/plugins/reading-progress-bar/", "closed": false}
+{"cve_id": "CVE-2026-94278", "slug": "file-media-renamer", "type": "plugin", "evidence": "https://wordpress.org/plugins/file-media-renamer/", "closed": true}
+{"cve_id": "CVE-2026-111190", "slug": "none", "type": null, "evidence": "https://www.arformsplugin.com/documentation/changelog/"}
+{"cve_id": "CVE-2026-9050", "slug": "none", "type": null, "evidence": "https://www.sliderrevolution.com/"}
+{"cve_id": "CVE-2026-16253", "slug": "boldgrid-backup", "type": "plugin", "evidence": "https://wordpress.org/plugins/boldgrid-backup/", "closed": false}
+{"cve_id": "CVE-2026-19406", "slug": "easy-appointments", "type": "plugin", "evidence": "https://wordpress.org/plugins/easy-appointments/", "closed": false}
+{"cve_id": "CVE-2026-82663", "slug": "none", "type": null, "evidence": "https://givewp.com/addons/peer-to-peer/"}
+{"cve_id": "CVE-2026-91023", "slug": "motors-car-dealership-classified-listings", "type": "plugin", "evidence": "https://wordpress.org/plugins/motors-car-dealership-classified-listings/", "closed": false}
+{"cve_id": "CVE-2026-123666", "slug": "wplr-sync", "type": "plugin", "evidence": "https://wordpress.org/plugins/wplr-sync/", "closed": false}
+{"cve_id": "CVE-2026-105992", "slug": "ettrick-escape-room-booking", "type": "plugin", "evidence": "https://wordpress.org/plugins/ettrick-escape-room-booking/", "closed": false}
+{"cve_id": "CVE-2026-9676", "slug": "f4-tree", "type": "plugin", "evidence": "https://wordpress.org/plugins/f4-tree/", "closed": false}
+{"cve_id": "CVE-2026-92923", "slug": "unlimited-elements-for-elementor", "type": "plugin", "evidence": "https://wordpress.org/plugins/unlimited-elements-for-elementor/", "closed": false}
+{"cve_id": "CVE-2026-89273", "slug": "wp-businessdirectory", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-businessdirectory/", "closed": true}
+{"cve_id": "CVE-2026-15989", "slug": "none", "type": null, "evidence": "https://github.com/RensTillmann/super-forms/pull/205"}
+{"cve_id": "CVE-2026-11371", "slug": "betterdocs", "type": "plugin", "evidence": "https://wordpress.org/plugins/betterdocs/", "closed": false}
+{"cve_id": "CVE-2026-93661", "slug": "events-manager", "type": "plugin", "evidence": "https://wordpress.org/plugins/events-manager/", "closed": false}
+{"cve_id": "CVE-2026-136742", "slug": "lifterlms", "type": "plugin", "evidence": "https://wordpress.org/plugins/lifterlms/", "closed": false}
+{"cve_id": "CVE-2026-92423", "slug": "meow-gallery", "type": "plugin", "evidence": "https://wordpress.org/plugins/meow-gallery/", "closed": false}
+{"cve_id": "CVE-2026-14207", "slug": "lifterlms", "type": "plugin", "evidence": "https://wordpress.org/plugins/lifterlms/", "closed": false}
+{"cve_id": "CVE-2026-115277", "slug": "wp-user-frontend", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-user-frontend/", "closed": false}
+{"cve_id": "CVE-2026-149777", "slug": "none", "type": null, "evidence": "https://infusedaddons.com/"}
+{"cve_id": "CVE-2026-76551", "slug": "wp-import-export-lite", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-import-export-lite/", "closed": false}
+{"cve_id": "CVE-2026-1430", "slug": "wp-lightbox-2", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-lightbox-2/", "closed": false}
+{"cve_id": "CVE-2026-110983", "slug": "wp-photo-album-plus", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-photo-album-plus/", "closed": false}
+{"cve_id": "CVE-2026-15984", "slug": "none", "type": null, "evidence": "https://codecanyon.net/item/quickcal-appointment-booking-calendar-for-wordpress/47981746"}
+{"cve_id": "CVE-2026-16572", "slug": "logmytrip", "type": "plugin", "evidence": "https://wordpress.org/plugins/logmytrip/", "closed": true}
+{"cve_id": "CVE-2026-118429", "slug": "duplicator", "type": "plugin", "evidence": "https://wordpress.org/plugins/duplicator/", "closed": false}
+{"cve_id": "CVE-2026-113617", "slug": "none", "type": null, "evidence": "https://api.wordpress.org/plugins/info/1.0/automated-import-products-to-cart.json"}
+{"cve_id": "CVE-2026-12255", "slug": "mainwp-child", "type": "plugin", "evidence": "https://wordpress.org/plugins/mainwp-child/", "closed": false}
+{"cve_id": "CVE-2026-118063", "slug": "advance-guest-post", "type": "plugin", "evidence": "https://wordpress.org/plugins/advance-guest-post/", "closed": true}
+{"cve_id": "CVE-2026-117520", "slug": "anywhere-elementor", "type": "plugin", "evidence": "https://wordpress.org/plugins/anywhere-elementor/", "closed": false}
+{"cve_id": "CVE-2026-109147", "slug": "wp-booking-system", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-booking-system/", "closed": false}
+{"cve_id": "CVE-2026-78394", "slug": "link-library", "type": "plugin", "evidence": "https://wordpress.org/plugins/link-library/", "closed": false}
+{"cve_id": "CVE-2026-88795", "slug": "wpshopgermany-it-recht-kanzlei", "type": "plugin", "evidence": "https://wordpress.org/plugins/wpshopgermany-it-recht-kanzlei/", "closed": false}
+{"cve_id": "CVE-2026-4109", "slug": "wp-event-solution", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-event-solution/", "closed": false}
+{"cve_id": "CVE-2026-16295", "slug": "clearfy", "type": "plugin", "evidence": "https://wordpress.org/plugins/clearfy/", "closed": false}
+{"cve_id": "CVE-2026-110013", "slug": "salon-booking-system", "type": "plugin", "evidence": "https://wordpress.org/plugins/salon-booking-system/", "closed": false}
+{"cve_id": "CVE-2026-105997", "slug": "booking-package", "type": "plugin", "evidence": "https://wordpress.org/plugins/booking-package/", "closed": false}
+{"cve_id": "CVE-2026-111027", "slug": "usc-e-shop", "type": "plugin", "evidence": "https://wordpress.org/plugins/usc-e-shop/", "closed": false}
+{"cve_id": "CVE-2026-97189", "slug": "advanced-custom-fields", "type": "plugin", "evidence": "https://wordpress.org/plugins/advanced-custom-fields/", "closed": false}
+{"cve_id": "CVE-2026-13344", "slug": "essential-addons-for-elementor-lite", "type": "plugin", "evidence": "https://wordpress.org/plugins/essential-addons-for-elementor-lite/", "closed": false}
+{"cve_id": "CVE-2026-94270", "slug": "deema-payment-gateway", "type": "plugin", "evidence": "https://wordpress.org/plugins/deema-payment-gateway/", "closed": false}
+{"cve_id": "CVE-2026-118629", "slug": "all-in-one-video-gallery", "type": "plugin", "evidence": "https://wordpress.org/plugins/all-in-one-video-gallery/", "closed": false}
+{"cve_id": "CVE-2026-4361", "slug": "none", "type": null, "evidence": "https://www.divichangelog.com/divi-update/divi-4/version-4-27-7"}
+{"cve_id": "CVE-2026-94238", "slug": "loco-translate", "type": "plugin", "evidence": "https://wordpress.org/plugins/loco-translate/", "closed": false}
+{"cve_id": "CVE-2026-81655", "slug": "ad-inserter", "type": "plugin", "evidence": "https://wordpress.org/plugins/ad-inserter/", "closed": false}
+{"cve_id": "CVE-2026-10083", "slug": "apcu-manager", "type": "plugin", "evidence": "https://wordpress.org/plugins/apcu-manager/", "closed": false}
+{"cve_id": "CVE-2026-94235", "slug": "none", "type": null, "evidence": "https://api.wordpress.org/plugins/info/1.0/memberhero.json"}
+{"cve_id": "CVE-2026-10820", "slug": "wp-user-avatar", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-user-avatar/", "closed": false}
+{"cve_id": "CVE-2026-86838", "slug": "bookly-responsive-appointment-booking-tool", "type": "plugin", "evidence": "https://wordpress.org/plugins/bookly-responsive-appointment-booking-tool/", "closed": false}
+{"cve_id": "CVE-2026-13404", "slug": "royal-elementor-addons", "type": "plugin", "evidence": "https://wordpress.org/plugins/royal-elementor-addons/", "closed": false}
+{"cve_id": "CVE-2026-117490", "slug": "none", "type": null, "evidence": "https://themeforest.net/item/flatsome-multipurpose-responsive-woocommerce-theme/5484319"}
+{"cve_id": "CVE-2026-110949", "slug": "download-manager", "type": "plugin", "evidence": "https://wordpress.org/plugins/download-manager/", "closed": false}
+{"cve_id": "CVE-2026-12595", "slug": "none", "type": null, "evidence": "https://loginpress.pro/"}
+{"cve_id": "CVE-2026-85122", "slug": "easy-form-builder", "type": "plugin", "evidence": "https://wordpress.org/plugins/easy-form-builder/", "closed": false}
+{"cve_id": "CVE-2026-97195", "slug": "secure-custom-fields", "type": "plugin", "evidence": "https://wordpress.org/plugins/secure-custom-fields/", "closed": false}
+{"cve_id": "CVE-2026-118639", "slug": "surferseo", "type": "plugin", "evidence": "https://wordpress.org/plugins/surferseo/", "closed": false}
+{"cve_id": "CVE-2026-4304", "slug": "none", "type": null, "evidence": "https://codecanyon.net/item/weepie-cookie-allow-easy-complete-cookie-consent-plugin/10342528"}
+{"cve_id": "CVE-2026-18356", "slug": "limit-login-attempts-reloaded", "type": "plugin", "evidence": "https://wordpress.org/plugins/limit-login-attempts-reloaded/", "closed": false}
+{"cve_id": "CVE-2026-115223", "slug": "popup-by-supsystic", "type": "plugin", "evidence": "https://wordpress.org/plugins/popup-by-supsystic/", "closed": false}
+{"cve_id": "CVE-2026-5118", "slug": "none", "type": null, "evidence": "https://diviengine.com/divi-form-builder-changelog/"}
+{"cve_id": "CVE-2026-86717", "slug": "insurify", "type": "plugin", "evidence": "https://wordpress.org/plugins/insurify/", "closed": true}
+{"cve_id": "CVE-2026-118071", "slug": "creame-whatsapp-me", "type": "plugin", "evidence": "https://wordpress.org/plugins/creame-whatsapp-me/", "closed": false}
+{"cve_id": "CVE-2026-111067", "slug": "updraftplus", "type": "plugin", "evidence": "https://wordpress.org/plugins/updraftplus/", "closed": false}
+{"cve_id": "CVE-2026-86797", "slug": "b-pricing-table", "type": "plugin", "evidence": "https://wordpress.org/plugins/b-pricing-table/", "closed": false}
+{"cve_id": "CVE-2026-15275", "slug": "none", "type": null, "evidence": "https://codecanyon.net/item/wp-multi-store-locator-pro/19385351"}
+{"cve_id": "CVE-2026-81739", "slug": "paytm-payments", "type": "plugin", "evidence": "https://wordpress.org/plugins/paytm-payments/", "closed": false}
+{"cve_id": "CVE-2026-14238", "slug": "vitepos-lite", "type": "plugin", "evidence": "https://wordpress.org/plugins/vitepos-lite/", "closed": false}
+{"cve_id": "CVE-2026-13342", "slug": "sg-security", "type": "plugin", "evidence": "https://wordpress.org/plugins/sg-security/", "closed": false}
+{"cve_id": "CVE-2026-107237", "slug": "wp-time-capsule", "type": "plugin", "evidence": "https://wordpress.org/plugins/wp-time-capsule/", "closed": false}
+{"cve_id": "CVE-2026-105191", "slug": "erp", "type": "plugin", "evidence": "https://wordpress.org/plugins/erp/", "closed": false}
+{"cve_id": "CVE-2026-137641", "slug": "astra-sites", "type": "plugin", "evidence": "https://wordpress.org/plugins/astra-sites/", "closed": false}
+{"cve_id": "CVE-2026-110031", "slug": "salon-booking-system", "type": "plugin", "evidence": "https://wordpress.org/plugins/salon-booking-system/", "closed": false}
+{"cve_id": "CVE-2026-103325", "slug": "none", "type": null, "evidence": "https://api.wordpress.org/plugins/info/1.0/tiendacrypto.json"}
+{"cve_id": "CVE-2026-85004", "slug": "none", "type": null, "evidence": "https://wordpress.org/plugins/search/popup+maker/"}
+{"cve_id": "CVE-2026-123122", "slug": "checkout-files-upload-woocommerce", "type": "plugin", "evidence": "https://wordpress.org/plugins/checkout-files-upload-woocommerce/", "closed": false}
+{"cve_id": "CVE-2026-18232", "slug": "wpdirectorykit", "type": "plugin", "evidence": "https://wordpress.org/plugins/wpdirectorykit/", "closed": false}
+{"cve_id": "CVE-2026-77792", "slug": "custom-registration-form-builder-with-submission-manager", "type": "plugin", "evidence": "https://wordpress.org/plugins/custom-registration-form-builder-with-submission-manager/", "closed": false}
+{"cve_id": "CVE-2026-13392", "slug": "elementskit-lite", "type": "plugin", "evidence": "https://wordpress.org/plugins/elementskit-lite/", "closed": false}
+{"cve_id": "CVE-2026-14378", "slug": "none", "type": null, "evidence": "https://docs.dplugins.com/devkit/changelog"}
+{"cve_id": "CVE-2026-119259", "slug": "all-in-one-video-gallery", "type": "plugin", "evidence": "https://wordpress.org/plugins/all-in-one-video-gallery/", "closed": false}
+{"cve_id": "CVE-2026-105976", "slug": "portfolio-filter-gallery", "type": "plugin", "evidence": "https://wordpress.org/plugins/portfolio-filter-gallery/", "closed": false}
+{"cve_id": "CVE-2026-81431", "slug": "registration-form-for-woocommerce", "type": "plugin", "evidence": "https://wordpress.org/plugins/registration-form-for-woocommerce/", "closed": false}
+{"cve_id": "CVE-2026-130894", "slug": "newsletter", "type": "plugin", "evidence": "https://wordpress.org/plugins/newsletter/", "closed": false}
