@@ -28,7 +28,7 @@ import html
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -396,16 +396,19 @@ def _rows(doc: Mapping[str, object], name: str) -> list[Row]:
 
 
 def merge(
-    table: Mapping[Key, Row], patch: Mapping[str, object], extra: Mapping[str, object]
+    table: Mapping[Key, Row], patch: Mapping[str, object], extra: Mapping[str, object],
+    rejected: Collection[str] = (),
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Fold a WPVulnerability candidate into today's NVD patch (table = materialised previous full, keyed
     (cve_id, slug)). Rules: NVD wins on any shared CVE id; unchanged rows are not re-published; WPV rows of
-    swept slugs that vanished upstream are deleted unless the id has an NVD row; output is sorted."""
+    swept slugs that vanished upstream are deleted unless the id has an NVD row; ids NVD rejected (`rejected`, plus
+    today's deletes) are never added and their existing WPV rows are deleted; output is sorted."""
     nvd_rows = _rows(patch, "patch")
     raw_del = patch.get("delete", [])
     deletes = [d for d in raw_del if isinstance(d, str)] if isinstance(raw_del, list) else []
     nvd_ids = {str(r.get("cve_id")) for r in nvd_rows} | {k[0] for k, r in table.items() if r.get("cpe_vendor") != VENDOR}
-    blocked = nvd_ids | set(deletes)
+    rej = set(rejected)
+    blocked = nvd_ids | set(deletes) | rej
     upserts: dict[Key, Row] = {(str(r.get("cve_id")), str(r.get("slug"))): r for r in nvd_rows}
     counts = {"added": 0, "changed": 0, "unchanged": 0, "skipped_nvd": 0, "deleted": 0, "kept": 0}
 
@@ -430,12 +433,15 @@ def merge(
                 counts["changed"] += 1
             upserts[key] = row
     vanished = {k for k in existing if k not in wanted}
-    gone = {k for k in vanished if k[0] not in nvd_ids}
+    gone = {k for k in vanished if k[0] not in nvd_ids and k[0] not in rej}
     if len(existing) >= MIN_CHANGE_BASE and (counts["changed"] + len(gone)) / len(existing) > MAX_CHANGED_RATIO:
         raise FeedError(
             f"wpvulnerability: {counts['changed'] + len(gone)} of {len(existing)} existing rows of the swept slugs "
             f"changed or vanished (limit {MAX_CHANGED_RATIO:.0%}): refusing"
         )
+    for cve_id in sorted({k[0] for k, r in table.items() if r.get("cpe_vendor") == VENDOR and k[0] in rej} - set(deletes)):
+        deletes.append(cve_id)
+        counts["deleted"] += 1
     upsert_ids = {k[0] for k in upserts}
     for cve_id in sorted({k[0] for k in vanished}):
         # a delete is by id (all slugs) and a same-patch upsert cancels it: keep the stale row (module docstring)

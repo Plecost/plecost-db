@@ -234,6 +234,10 @@ def _materialise(table: dict[tuple[str, str], Row]) -> list[Row]:
     ]
 
 
+def _as_list(value: object) -> list[object]:
+    return value if isinstance(value, list) else []
+
+
 def _state(state_dir: Path) -> dict[str, object]:
     f = state_dir / "sync.json"
     if not f.is_file():
@@ -327,7 +331,10 @@ def build_release(
     _fold(table, prev_full, "previous full.json", strict=False)  # legacy concatenation is one big patch
     if extra is not None and reused is None:  # a reused patch is already final: never merged twice
         try:
-            patch_doc, counts = wpvuln.merge(table, patch_doc, _json_object(extra.read_bytes(), str(extra)))
+            patch_doc, counts = wpvuln.merge(
+                table, patch_doc, _json_object(extra.read_bytes(), str(extra)),
+                [i for i in _as_list(state.get("rejected")) if isinstance(i, str)],
+            )
         except FeedError as exc:
             raise ReleaseError(str(exc)) from exc
         logger.warning("wpvulnerability merge: %s", counts)

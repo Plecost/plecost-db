@@ -217,6 +217,17 @@ def test_merge_edge_case_delete_cancelled_by_upsert_is_not_emitted() -> None:
     assert out["delete"] == [] and counts["kept"] == 1  # documented: the stale row for the old slug stays
 
 
+def test_merge_rejected_ids_never_added_and_existing_deleted() -> None:
+    cand = to_records(_cf7(), "plugin", "contact-form-7")
+    rid = cand[0]["cve_id"]
+    out, counts = merge({}, {"upsert": [], "delete": []}, _extra(cand), rejected=[rid])
+    assert rid not in [r["cve_id"] for r in out["upsert"]] and counts["skipped_nvd"] == 1 and counts["added"] == 10
+    # an existing row (of an unswept slug too) goes away, and does not count toward the mass-change limit
+    table = _table(cand[:1]) | {(rid, "other"): dict(cand[0], slug="other")}
+    out, counts = merge(table, {"upsert": [], "delete": []}, _extra(cand[1:]), rejected=[rid])
+    assert out["delete"] == [rid] and counts["deleted"] == 1
+
+
 def test_merge_refuses_mass_change() -> None:
     cand = to_records(_cf7(), "plugin", "contact-form-7")
     many = [dict(cand[0], cve_id=f"CVE-2020-{1000 + i}") for i in range(60)]

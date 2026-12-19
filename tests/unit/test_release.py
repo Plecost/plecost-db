@@ -461,6 +461,23 @@ def test_extra_rows_are_merged_and_nvd_wins(tmp_path: Path) -> None:
 
 
 @respx.mock
+def test_extra_row_with_nvd_rejected_cve_is_dropped_via_state(tmp_path: Path) -> None:
+    # gold-style: CVE-2021-4342 is Rejected in NVD (state/sync.json lists it) but WPVulnerability still carries it
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
+    respx.get(url__regex=r".*/patch-[0-9-]+\.json$").mock(return_value=httpx.Response(404))
+    root = tmp_path / "rej"
+    root.mkdir()
+    patch = write_patch(root / "p.json", "2026-12-19", [rec("CVE-1", "a")])
+    extra = _extra(root / "wpv.json", [_wpv("CVE-2021-4342", "b"), _wpv("CVE-2021-4343", "b")])
+    release.build_release(patch, write_state(root / "state", rejected=["CVE-2021-4342"]), root / "out", BASE,
+                          write_keys(root / "keys"), BASE, False, NOW, extra=extra)
+    release.sign_index(root / "out" / "index.json", PEM)
+    full = {r["cve_id"] for r in _json(root / "out" / "full.json")["upsert"]}  # type: ignore[union-attr]
+    assert full == {"CVE-1", "CVE-2021-4343"}
+    release.verify_release(root / "out", KEYS)
+
+
+@respx.mock
 def test_extra_that_merge_refuses_fails_the_build(tmp_path: Path) -> None:
     respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(404))
     respx.get(url__regex=r".*/patch-[0-9-]+\.json$").mock(return_value=httpx.Response(404))

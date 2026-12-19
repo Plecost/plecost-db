@@ -261,6 +261,16 @@ async def test_rejected_goes_to_delete(env: Env, net: respx.MockRouter) -> None:
     assert doc["delete"] == ["CVE-2026-0100"] and [r["cve_id"] for r in doc["upsert"]] == ["CVE-2026-0001"]
     run = env.state["run"]
     assert isinstance(run, dict) and run["counts"]["rejected_deleted"] == 1
+    assert env.state["rejected"] == ["CVE-2026-0100"]
+
+
+async def test_rejected_ids_accumulate_across_runs(env: Env, net: respx.MockRouter) -> None:
+    env.write_state(rejected=["CVE-2020-0001"])
+    serve(net, feeds.MODIFIED, [
+        vuln("CVE-2026-0100", "** REJECT ** x", [], "2026-12-18T09:00:00.000", status="Rejected"),
+    ])
+    await env.run()
+    assert env.state["rejected"] == ["CVE-2020-0001", "CVE-2026-0100"]
 
 
 async def test_malformed_required_field_fails(env: Env, net: respx.MockRouter) -> None:

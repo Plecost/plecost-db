@@ -274,6 +274,8 @@ async def sync(
         "mode": mode, "since": _fmt(threshold) if mode == "backfill" else None, "budget_cut": cut,
         "counts": {**counts, "by_tier": tiers},
     }
+    old_rejected = state.raw.get("rejected")  # every NVD-rejected id ever seen: the WPVulnerability merge must not resurrect them
+    new_state["rejected"] = sorted({*(old_rejected if isinstance(old_rejected, list) else []), *delete})
     new_state["unmapped"] = [{"id": g.cve_id, "reason": g.reason, "wp_component": g.wp_component} for g in unmapped]
     (state_dir / "sync.json").write_text(json.dumps(new_state, indent=1) + "\n", encoding="utf-8")
     return SyncSummary(mode, _fmt(new_lm), {**counts, **{f"tier_{t}": n for t, n in tiers.items()}}, cut, len(patch))
