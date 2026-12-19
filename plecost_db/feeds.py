@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 
 from plecost_db import mapping, nvd
-from plecost_db.model import Cve, FeedError, FeedMeta, Record, SyncSummary
+from plecost_db.model import Cve, FeedError, FeedMeta, SyncSummary
 from plecost_db.wporg import WpOrgOracle
 
 FEED_BASE = "https://nvd.nist.gov/feeds/json/cve/2.0"
@@ -42,7 +42,7 @@ class _Entry:
 class _Group:
     lm: datetime
     cve_id: str
-    records: tuple[Record, ...]
+    rows: tuple[tuple[str, str, bytes], ...]   # (slug, cpe_vendor, compact JSON of the record): dicts cost 3x
     delete: bool
     reason: str
     wp_component: bool
@@ -220,11 +220,14 @@ async def sync(
     groups: list[_Group] = []
     for cid, blob in wp:
         res = mapping.map_cve(_thaw(blob), oracle)
-        size = sum(len(_compact(r)) + 1 for r in res.records) or len(cid)
-        groups.append(_Group(entries[cid].lm, cid, res.records, False, res.reason, res.wp_component, size))
+        rows = tuple((r["slug"], r["cpe_vendor"], _compact(r)) for r in res.records)
+        size = sum(len(b) + 1 for _, _, b in rows) or len(cid)
+        groups.append(_Group(entries[cid].lm, cid, rows, False, res.reason, res.wp_component, size))
     for cid, e in entries.items():
         if e.rejected:
             groups.append(_Group(e.lm, cid, (), True, "rejected", False, len(cid) + 3))
+    records_newer = len(entries)
+    del entries, wp  # peak RSS: the mapped rows are all that is needed from here
     groups.sort(key=lambda g: (g.lm, g.cve_id))
 
     keep = _cut(groups, BUDGET)
@@ -237,22 +240,23 @@ async def sync(
     else:
         new_lm = max([x for x in (mod_top, None if explicit else stored) if x is not None] or [threshold])
 
-    upsert = sorted((r for g in groups for r in g.records), key=lambda r: (r["cve_id"], r["slug"]))
+    upsert = sorted((g.cve_id, slug, vendor, raw) for g in groups for slug, vendor, raw in g.rows)
     delete = sorted(g.cve_id for g in groups if g.delete)
-    patch = _compact({
-        "date": now_utc.date().isoformat(), "source": "nvd-feed", "upsert": upsert, "delete": delete,
-    })
+    patch = (
+        b'{"date":"' + now_utc.date().isoformat().encode() + b'","source":"nvd-feed","upsert":['
+        + b",".join(raw for _, _, _, raw in upsert) + b'],"delete":' + _compact(delete) + b"}"
+    )
 
     tiers = {t: 0 for t in ("cpe", *_TIERS.values())}
-    for r in upsert:
-        tiers[_TIERS.get(r["cpe_vendor"], "cpe")] += 1
+    for _, _, vendor, _ in upsert:
+        tiers[_TIERS.get(vendor, "cpe")] += 1
     wp_groups = [g for g in groups if not g.delete]
-    unmapped = [g for g in wp_groups if not g.records]
+    unmapped = [g for g in wp_groups if not g.rows]
     for g in unmapped:
         if g.wp_component:
             log.warning("unmapped WordPress CVE %s: %s", g.cve_id, g.reason)
     counts = {
-        "records_newer": len(entries), "wordpress": len(wp_groups),
+        "records_newer": records_newer, "wordpress": len(wp_groups),
         "wp_component": sum(g.wp_component for g in wp_groups), "mapped_records": len(upsert),
         "unmapped": len(unmapped), "unmapped_wp_component": sum(g.wp_component for g in unmapped),
         "rejected_deleted": len(delete),
