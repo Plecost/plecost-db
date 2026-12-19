@@ -4,7 +4,7 @@ NVD names CPE products with their own spelling ("website_builder" for Elementor,
 canonical product string happens to be ANOTHER wordpress.org slug (the oracle confirms it), the mapper would
 attribute the CVE to that unrelated plugin. Every entry here was found in the 2002 backfill (tools/mapping-audit-2026-12-19.md):
 at least two CVEs whose own wordpress.org/patchstack reference URLs name this slug, none naming the canonical one.
-The last six also have WPVulnerability agreeing (it lists the CVE under the alias and none under the canonical slug).
+The last nine also have WPVulnerability agreeing (it lists the CVE under the alias and none under the canonical slug).
 Add a pair only with that evidence; a pair whose CVEs disagree on the slug must not be listed.
 """
 from __future__ import annotations
@@ -86,6 +86,9 @@ CPE_SLUG_ALIASES: Final[dict[tuple[str, str], str]] = {
     ("agilelogix", "store_locator"): "agile-store-locator",
     ("total-soft", "video_gallery"): "gallery-videos",
     ("wow-company", "button_generator"): "button-generation",
+    ("gtm4wp", "google_tag_manager"): "duracelltomi-google-tag-manager",
+    ("holithemes", "click_to_chat"): "click-to-chat-for-whatsapp",
+    ("google_xml_sitemaps_project", "google_xml_sitemaps"): "google-sitemap-generator",
 }
 
 # (vendor, product) pairs whose canonical slug is ANOTHER vendor's plugin and whose real slug is unknown: never mapped to
