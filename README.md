@@ -92,6 +92,12 @@ make check    # mypy --strict + pytest
 
 ## License
 
-Same as Plecost: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/).
+PolyForm Shield License 1.0.0, same as Plecost. The [LICENSE](LICENSE) file is the binding text; this is a plain-language summary only. The license also covers the published database release assets (`index.json`, `full.json`, patches), not just this code.
+
+**Free:** personal use; internal use by any company; security professionals and consultancies using Plecost in paid audits for their clients; research and education; redistribution with the license and notices.
+
+**Needs a commercial license:** offering Plecost or a product built on it as a scanning product or service (SaaS, managed scanning, hosted API); selling or bundling it into a commercial product; using the vulnerability data (the published release files) to feed another scanner, API, feed or database.
+
+Commercial licensing: **daniel@danielalfocea.com**
 
 **Author:** Dani (cr0hn) - [cr0hn@cr0hn.com](mailto:cr0hn@cr0hn.com)
