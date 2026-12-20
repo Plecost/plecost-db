@@ -352,3 +352,72 @@ async def test_oversized_response_fails_the_slug(tmp_path: Path, monkeypatch: py
     with pytest.raises(FeedError, match="1 of 1 slugs failed"):
         await sync(tmp_path, tmp_path / "c.json", TODAY, "https://api.test")
     assert route.call_count == 1  # over the cap is final, not retried
+
+
+def _gold_62062() -> Row:
+    """The real mapped NVD row of the gold fixture CVE-2026-62062 (elementor, 'from n/a through 4.3.1')."""
+    from plecost_db import mapping
+    from plecost_db.nvd import parse_cve
+    from tests.unit.test_gold import FakeOracle
+
+    fx = json.loads(Path(__file__).parent.parent.joinpath("fixtures", "gold", "CVE-2026-62062.json").read_text(encoding="utf-8"))
+    (rec,) = mapping.map_cve(parse_cve(fx["cve"]), FakeOracle(fx["oracle"])).records
+    return dict(rec)
+
+
+def _wpv_row(cve: str, slug: str, **bounds: str | None) -> Row:
+    keys = ("version_start_incl", "version_start_excl", "version_end_incl", "version_end_excl")
+    return {"cve_id": cve, "slug": slug, "software_type": "plugin", "cpe_vendor": "wpvulnerability",
+            **dict.fromkeys(keys), **bounds}
+
+
+def test_merge_wpv_completes_open_start() -> None:
+    nvd = _gold_62062()
+    assert nvd["version_start_incl"] is None and nvd["version_start_excl"] is None and nvd["version_end_incl"] == "4.3.1"
+    wpv = _wpv_row("CVE-2026-62062", "elementor", version_start_incl="4.3.0", version_end_excl="4.3.2")
+    ex = _extra([wpv], [["plugin", "elementor"]])
+    # NVD row in today's patch: 4.3.0 to <=4.3.1 (NVD's upper bound kept, WPV's end not used)
+    out, counts = merge({}, {"upsert": [nvd], "delete": []}, ex)
+    (row,) = out["upsert"]
+    assert counts["completed"] == 1 and counts["added"] == 0 and row["cpe_vendor"] == nvd["cpe_vendor"]
+    assert (row["version_start_incl"], row["version_start_excl"], row["version_end_incl"], row["version_end_excl"]) == (
+        "4.3.0", None, "4.3.1", None)
+    # NVD row only in the previous table: re-published with the lower bound, and stable afterwards
+    out, counts = merge({("CVE-2026-62062", "elementor"): nvd}, {"upsert": [], "delete": []}, ex)
+    assert counts["completed"] == 1 and out["upsert"][0]["version_start_incl"] == "4.3.0"
+    out2, counts2 = merge({("CVE-2026-62062", "elementor"): out["upsert"][0]}, {"upsert": [], "delete": []}, ex)
+    assert counts2["completed"] == 0 and out2["upsert"] == []
+    # an exclusive WPV start is copied as exclusive
+    out, _ = merge({}, {"upsert": [nvd], "delete": []}, _extra([_wpv_row("CVE-2026-62062", "elementor", version_start_excl="4.2.9")]))
+    assert out["upsert"][0]["version_start_excl"] == "4.2.9" and out["upsert"][0]["version_start_incl"] is None
+
+
+def test_merge_wpv_start_not_applied_when_it_would_not_help() -> None:
+    nvd = _gold_62062()
+    ex = lambda **b: _extra([_wpv_row("CVE-2026-62062", "elementor", **b)], [["plugin", "elementor"]])  # noqa: E731
+    # NVD already has a lower bound: NVD wins untouched
+    closed = dict(nvd, version_start_incl="3.0.0")
+    out, counts = merge({}, {"upsert": [closed], "delete": []}, ex(version_start_incl="4.3.0"))
+    assert out["upsert"] == [closed] and counts["completed"] == 0
+    # WPV has no lower bound either
+    out, counts = merge({}, {"upsert": [nvd], "delete": []}, ex(version_end_excl="4.3.2"))
+    assert out["upsert"] == [nvd] and counts["completed"] == 0
+    # WPV start above the NVD end (4.3.1): would be empty, NVD kept (and logged)
+    for b in ({"version_start_incl": "4.4.0"}, {"version_start_excl": "4.3.1"}):
+        out, counts = merge({}, {"upsert": [nvd], "delete": []}, ex(**b))
+        assert out["upsert"] == [nvd] and counts["completed"] == 0
+    # an id NVD deleted today is not resurrected nor completed
+    out, counts = merge({}, {"upsert": [], "delete": ["CVE-2026-62062"]}, ex(version_start_incl="4.3.0"))
+    assert out["upsert"] == [] and counts["completed"] == 0
+    # a different slug under the same id is not completed
+    out, counts = merge({}, {"upsert": [nvd], "delete": []},
+                        _extra([_wpv_row("CVE-2026-62062", "other", version_start_incl="1.0")], [["plugin", "other"]]))
+    assert counts["completed"] == 0 and out["upsert"] == [nvd]
+
+
+def test_merge_wpv_start_above_nvd_end_logs(caplog: pytest.LogCaptureFixture) -> None:
+    nvd = _gold_62062()
+    with caplog.at_level("WARNING", logger="plecost_db.wpvuln"):
+        merge({}, {"upsert": [nvd], "delete": []},
+              _extra([_wpv_row("CVE-2026-62062", "elementor", version_start_incl="5.0")], [["plugin", "elementor"]]))
+    assert "NVD range kept" in caplog.text

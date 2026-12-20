@@ -466,7 +466,8 @@ def merge(
     rejected: Collection[str] = (), allow_bulk_add: bool = False,
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Fold a WPVulnerability candidate into today's NVD patch (table = materialised previous full, keyed
-    (cve_id, slug)). Rules: NVD wins on any shared CVE id; unchanged rows are not re-published; WPV rows of
+    (cve_id, slug)). Rules: NVD wins on any shared CVE id, except that an NVD row without a lower bound takes the lower
+    bound of the WPV row of the same id and slug (`_complete_start`, counted as `completed`); unchanged rows are not re-published; WPV rows of
     swept slugs that vanished upstream are deleted unless the id has an NVD row; ids NVD rejected (`rejected`, plus
     today's deletes) are never added and their existing WPV rows are deleted; kev/has_exploit of WPV rows are forced False (KEV is NVD's); too many added rows refuse (see MAX_ADDED_*);
     output is sorted."""
@@ -475,9 +476,10 @@ def merge(
     deletes = [d for d in raw_del if isinstance(d, str)] if isinstance(raw_del, list) else []
     nvd_ids = {str(r.get("cve_id")) for r in nvd_rows} | {k[0] for k, r in table.items() if r.get("cpe_vendor") != VENDOR}
     rej = set(rejected)
-    blocked = nvd_ids | set(deletes) | rej
+    rejected_or_deleted = set(deletes) | rej
+    blocked = nvd_ids | rejected_or_deleted
     upserts: dict[Key, Row] = {(str(r.get("cve_id")), str(r.get("slug"))): r for r in nvd_rows}
-    counts = {"added": 0, "changed": 0, "unchanged": 0, "skipped_nvd": 0, "deleted": 0, "kept": 0}
+    counts = {"added": 0, "changed": 0, "unchanged": 0, "skipped_nvd": 0, "deleted": 0, "kept": 0, "completed": 0}
 
     swept = {(str(t), str(s)) for t, s in (p for p in _list(extra.get("swept")) if len(p) == 2)}
     existing = {k: r for k, r in table.items() if r.get("cpe_vendor") == VENDOR and (str(r.get("software_type")), k[1]) in swept}
@@ -489,6 +491,12 @@ def merge(
         key = (str(row.get("cve_id")), str(row.get("slug")))
         if row.get("cpe_vendor") != VENDOR or key[0] in blocked:
             counts["skipped_nvd"] += 1
+            base = upserts.get(key) or table.get(key)
+            if row.get("cpe_vendor") == VENDOR and key[0] not in rejected_or_deleted and base and base.get("cpe_vendor") != VENDOR:
+                done = _complete_start(base, row)
+                if done is not None:
+                    upserts[key] = done
+                    counts["completed"] += 1
         elif key in upserts:
             counts["skipped_nvd"] += 1
         else:
@@ -532,6 +540,39 @@ def merge(
     result["upsert"] = [upserts[k] for k in sorted(upserts)]
     result["delete"] = sorted(set(deletes))
     return result, counts
+
+
+def _ver(row: Row, key: str) -> Version | None:
+    v = row.get(key)
+    return Version(v) if isinstance(v, str) and v else None
+
+
+def _complete_start(base: Row, wpv: Row) -> Row | None:
+    """NVD row with the lower bound of the WPVulnerability row of the same CVE id and slug, or None when it does not apply.
+
+    Applies only if the NVD row has no lower bound (both start fields empty) and the WPV row has one. The NVD upper
+    bound is always kept (WPV's is not used). If the WPV start would leave an empty range (start above or at the NVD
+    end) or a version does not parse, the NVD row stays as it is and a warning is logged."""
+    if any(base.get(k) for k in ("version_start_incl", "version_start_excl")):
+        return None
+    start = {k: wpv.get(k) for k in ("version_start_incl", "version_start_excl") if wpv.get(k)}
+    if not start:
+        return None
+    try:
+        lo_incl, lo_excl = _ver(wpv, "version_start_incl"), _ver(wpv, "version_start_excl")
+        hi_incl, hi_excl = _ver(base, "version_end_incl"), _ver(base, "version_end_excl")
+    except InvalidVersion:
+        log.warning("wpvulnerability %s %s: unparsable version, NVD range kept", base.get("cve_id"), base.get("slug"))
+        return None
+    empty = (
+        (lo_incl is not None and ((hi_incl is not None and lo_incl > hi_incl) or (hi_excl is not None and lo_incl >= hi_excl)))
+        or (lo_excl is not None and ((hi_incl is not None and lo_excl >= hi_incl) or (hi_excl is not None and lo_excl >= hi_excl)))
+    )
+    if empty:
+        log.warning("wpvulnerability %s %s: WPV start %s is not below the NVD end, NVD range kept",
+                    base.get("cve_id"), base.get("slug"), start)
+        return None
+    return {**base, "version_start_incl": start.get("version_start_incl"), "version_start_excl": start.get("version_start_excl")}
 
 
 def _list(value: object) -> list[list[object]]:
