@@ -334,7 +334,11 @@ def build_release(
         if not isinstance(prev_entries, list):
             raise ReleaseError("previous index has no 'patches' list")
         entries = [e for e in prev_entries if isinstance(e, dict)]
-        if any(e.get("date") == today for e in entries):
+        if index.get("schema") is None:
+            # First signed release over the legacy unsigned one: a legacy patch of today never blocks it,
+            # its entry is replaced (and the asset clobbered on upload) by the signed patch.
+            entries = [e for e in entries if e.get("date") != today]
+        elif any(e.get("date") == today for e in entries):
             return BuildResult(True, 0, 0, 0, "")
         # Upload 1 ok but upload 2 failed earlier: a patch-TODAY asset exists unlisted. Reuse its bytes (never
         # re-sync) ONLY when they hash to the sha the publish job committed before uploading them: an unlisted

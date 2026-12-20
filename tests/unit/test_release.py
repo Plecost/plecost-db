@@ -144,6 +144,24 @@ def test_legacy_bootstrap_folds_concatenated_full(tmp_path: Path) -> None:
 
 
 @respx.mock
+def test_legacy_patch_of_today_does_not_block_the_first_signed_release(tmp_path: Path) -> None:
+    full_b = json.dumps(LEGACY_FULL).encode()
+    idx = json.dumps({"generated_at": "2026-12-19T00:00:00+00:00",
+                      "patches": [{"date": d, "url": f"{BASE}/patch-{d}.json", "sha256": "0" * 64}
+                                  for d in ("2026-12-18", "2026-12-19")]})
+    respx.get(f"{BASE}/index.json").mock(return_value=httpx.Response(200, text=idx))
+    respx.get(f"{BASE}/full.checksum").mock(return_value=httpx.Response(200, text=_sha(full_b) + "\n"))
+    respx.get(f"{BASE}/full.json").mock(return_value=httpx.Response(200, content=full_b))
+    respx.get(f"{BASE}/patch-2026-12-19.json").mock(return_value=httpx.Response(200, text='{"legacy": true}'))
+    res, out = _day(tmp_path, "d", "2026-12-19", [rec("CVE-7", "new")])
+    assert not res.published_today
+    patches = _json(out / "index.json")["patches"]
+    assert isinstance(patches, list)
+    assert [p["date"] for p in patches] == ["2026-12-18", "2026-12-19"]
+    assert patches[-1]["sha256"] == _sha((out / "patch-2026-12-19.json").read_bytes())
+
+
+@respx.mock
 def test_legacy_index_refused_once_release_schema_is_set(tmp_path: Path) -> None:
     _serve_legacy(respx.mock, LEGACY_FULL)
     root = tmp_path / "d"
