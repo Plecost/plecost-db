@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from plecost_db.cli import app
 
-runner = CliRunner()
+runner = CliRunner(env={"NO_COLOR": "1", "COLUMNS": "200", "TERM": "dumb"})  # CI terminals inject ANSI and wrap help
 
 
 def test_help_lists_final_commands() -> None:
