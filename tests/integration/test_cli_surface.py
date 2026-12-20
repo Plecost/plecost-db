@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -62,3 +63,22 @@ def test_sync_wpvuln_fails_on_corrupt_state(tmp_path: Path) -> None:
     (tmp_path / "wpvuln.json").write_text("{nope")
     r = runner.invoke(app, ["sync-wpvuln", "--state-dir", str(tmp_path), "--output", str(tmp_path / "o.json")])
     assert r.exit_code == 1
+
+
+@respx.mock
+def test_sync_wpvuln_full_sweeps_slugs_fetched_yesterday_and_help_lists_it(tmp_path: Path) -> None:
+    assert "--full" in runner.invoke(app, ["sync-wpvuln", "--help"]).output
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "wporg.json").write_text(
+        json.dumps({"schema": 1, "slugs": {"contact-form-7": ["plugin", "2026-12-01"]}, "names": {}}))
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    (state / "wpvuln.json").write_text(json.dumps({"schema": 1, "slugs": {"plugin:contact-form-7": yesterday}}))
+    doc = json.loads((Path(__file__).parent.parent / "fixtures" / "wpvuln" / "plugin_contact-form-7.json").read_text())
+    route = respx.get("https://api.test/plugin/contact-form-7/").mock(return_value=httpx.Response(200, json=doc))
+    cand = tmp_path / "wpv.json"
+    args = ["sync-wpvuln", "--state-dir", str(state), "--output", str(cand), "--api", "https://api.test"]
+    assert runner.invoke(app, args).exit_code == 0 and route.call_count == 0  # inside the 7-day window: nothing due
+    r = runner.invoke(app, [*args, "--full"])
+    assert r.exit_code == 0, r.output
+    assert route.call_count == 1 and json.loads(cand.read_text())["swept"] == [["plugin", "contact-form-7"]]

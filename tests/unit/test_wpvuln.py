@@ -421,3 +421,24 @@ def test_merge_wpv_start_above_nvd_end_logs(caplog: pytest.LogCaptureFixture) ->
         merge({}, {"upsert": [nvd], "delete": []},
               _extra([_wpv_row("CVE-2026-62062", "elementor", version_start_incl="5.0")], [["plugin", "elementor"]]))
     assert "NVD range kept" in caplog.text
+
+
+@respx.mock
+async def test_sync_full_sweeps_everything_ignoring_rotation_and_byte_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wpvuln, "MAX_BYTES", 1)
+    monkeypatch.setattr(wpvuln, "_CHUNK", 1)
+    # all fetched yesterday: a daily run finds nothing due, --full still sweeps all 30 slugs of the universe
+    slugs = {f"p{i:02d}": ["plugin", "2026-12-01"] for i in range(30)}
+    _state(tmp_path, slugs, fetched={f"plugin:{s}": "2026-12-18" for s in slugs})
+    route = respx.get(url__regex=r"https://api\.test/plugin/.*").mock(
+        side_effect=lambda req: httpx.Response(200, json=_resp(req.url.path.split("/")[2], [_cve_entry()]))
+    )
+    out = tmp_path / "c.json"
+    assert (await sync(tmp_path, out, TODAY, "https://api.test")).due == 0
+    summary = await sync(tmp_path, out, TODAY, "https://api.test", full=True)
+    assert (summary.due, summary.swept, summary.failed, summary.capped) == (30, 30, 0, False)
+    assert route.call_count == 30 and len(json.loads(out.read_text(encoding="utf-8"))["swept"]) == 30
+    # the failure ratio still guards a full run
+    respx.get(url__regex=r"https://api\.test/plugin/.*").mock(return_value=httpx.Response(500))
+    with pytest.raises(FeedError, match="slugs failed"):
+        await sync(tmp_path, out, TODAY, "https://api.test", full=True)

@@ -53,8 +53,8 @@ def unresolved(state_dir: Path) -> dict[str, list[str]]:
         raise FeedError(f"corrupt unresolved list in {path}: {exc}") from exc
 
 
-def due_cves(todo: dict[str, list[str]], tried: dict[str, tuple[str, str]], today: date) -> list[str]:
-    """Never tried or tried >= RESWEEP_DAYS ago, never a recovered one; oldest first, at most MAX_RECOVER."""
+def due_cves(todo: dict[str, list[str]], tried: dict[str, tuple[str, str]], today: date, full: bool = False) -> list[str]:
+    """Never tried or tried >= RESWEEP_DAYS ago, never a recovered one; oldest first, at most MAX_RECOVER (all if `full`)."""
     horizon = today.toordinal() - wpvuln.RESWEEP_DAYS
 
     def last(cve: str) -> str:
@@ -62,14 +62,15 @@ def due_cves(todo: dict[str, list[str]], tried: dict[str, tuple[str, str]], toda
 
     stale = [c for c in todo if not tried.get(c, ("", ""))[1]
              and (not last(c) or date.fromisoformat(last(c)).toordinal() <= horizon)]
-    return sorted(stale, key=lambda c: (last(c), c))[: wpvuln.MAX_RECOVER]
+    return sorted(stale, key=lambda c: (last(c), c))[: None if full else wpvuln.MAX_RECOVER]
 
 
 async def recover(
-    client: httpx.AsyncClient, state_dir: Path, api: str, today: date, sem: asyncio.Semaphore
+    client: httpx.AsyncClient, state_dir: Path, api: str, today: date, sem: asyncio.Semaphore,
+    full: bool = False,
 ) -> Recovery:
     todo = unresolved(state_dir)
-    due = due_cves(todo, wpvuln._load_recovery(state_dir), today)
+    due = due_cves(todo, wpvuln._load_recovery(state_dir), today, full)
     if not due:
         return Recovery([], {})
     oracle = WpOrgOracle.load(state_dir / "wporg.json")

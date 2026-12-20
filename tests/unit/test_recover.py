@@ -99,6 +99,7 @@ def test_due_cves_skips_recovered_retries_after_a_week_and_caps(monkeypatch: pyt
     assert due_cves(todo, tried, TODAY) == ["CVE-4", "CVE-3"]  # never tried first; CVE-3 is exactly 7 days old
     monkeypatch.setattr(wpvuln, "MAX_RECOVER", 1)
     assert due_cves(todo, tried, TODAY) == ["CVE-4"]
+    assert due_cves(todo, tried, TODAY, full=True) == ["CVE-4", "CVE-3"]  # --full drains the queue past the cap
 
 
 @respx.mock

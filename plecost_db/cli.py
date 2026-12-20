@@ -78,12 +78,15 @@ def sync_wpvuln(
     state_dir: Path = typer.Option(Path("state"), "--state-dir", help="State directory (wporg.json, wpvuln.json)"),
     output: Path = typer.Option(..., "--output", help="Where to write the candidate file"),
     api: str = typer.Option(wpvuln_api, "--api", hidden=True),
+    full: bool = typer.Option(
+        False, "--full", help="Bootstrap: sweep the whole universe and drain the recovery queue, ignoring the daily slice and caps"
+    ),
 ) -> None:
     """Sweep today's slice of WPVulnerability into a candidate file; the state is only promoted after the uploads."""
     from plecost_db import wpvuln
 
     try:
-        summary = asyncio.run(wpvuln.sync(state_dir, output, datetime.now(timezone.utc).date(), api))
+        summary = asyncio.run(wpvuln.sync(state_dir, output, datetime.now(timezone.utc).date(), api, full))
     except FeedError as e:
         console.print(f"[red]sync-wpvuln failed: {e}[/red]")
         raise typer.Exit(1)

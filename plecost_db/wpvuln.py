@@ -381,10 +381,14 @@ async def _fetch(client: httpx.AsyncClient, api: str, software_type: str, slug: 
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-async def sync(state_dir: Path, out: Path, today: date, api: str = API) -> WpvSummary:
-    """Fetch today's slice and write the candidate file `out`; never touches state/wpvuln.json (see promote)."""
+async def sync(state_dir: Path, out: Path, today: date, api: str = API, full: bool = False) -> WpvSummary:
+    """Fetch today's slice and write the candidate file `out`; never touches state/wpvuln.json (see promote).
+
+    `full` (bootstrap, once): the whole universe regardless of last-fetch dates, no MAX_BYTES cut and the recovery
+    queue without its MAX_RECOVER cap. Same concurrency, retries and failure ratio as a daily run."""
     fetched = _load_state(state_dir)
-    todo = due(_universe(state_dir, fetched), fetched, today)
+    universe = _universe(state_dir, fetched)
+    todo = universe if full else due(universe, fetched, today)
     sem = asyncio.Semaphore(CONCURRENCY)
     swept: list[Key] = []
     rows: list[Record] = []
@@ -411,12 +415,12 @@ async def sync(state_dir: Path, out: Path, today: date, api: str = API) -> WpvSu
                     swept.append(k)
                     rows.extend(result)
                     size += len(json.dumps(result, separators=(",", ":")))
-            if size >= MAX_BYTES and i + _CHUNK < len(todo):
+            if not full and size >= MAX_BYTES and i + _CHUNK < len(todo):
                 capped = True
                 break
         from plecost_db import recover  # lazy: recover imports this module
 
-        found = await recover.recover(client, state_dir, api, today, sem)
+        found = await recover.recover(client, state_dir, api, today, sem, full)
         rows.extend(found.rows)
         size += len(json.dumps(found.rows, separators=(",", ":")))
         recovery = {k: list(v) for k, v in found.tried.items()}
