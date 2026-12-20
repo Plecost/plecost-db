@@ -9,15 +9,15 @@ permissions:
 
 env:
   # Commit of Plecost/plecost that carries the signature-aware update_db (WP-H), used only by the consumer e2e.
-  # Pinned by commit SHA; set the real ref once the WP-H branch exists, then switch to a PyPI pin after release.
-  PLECOST_GIT_REF: "REPLACE_WITH_WP_H_COMMIT_SHA"
+  # Pinned by commit SHA (Plecost 4.10.0 candidate); switch to a PyPI pin after release. Plecost needs Python >= 3.12.
+  PLECOST_GIT_REF: "2a13d813829fa0e387ed57b0c0ce82686cb88dec"
 
 jobs:
   check:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.11", "3.12"]
+        python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
