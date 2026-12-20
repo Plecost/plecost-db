@@ -61,10 +61,11 @@ Vulnerability data from [WPVulnerability](https://www.wpvulnerability.net/) (CC0
 
 ## Dry run locally with act
 
-Docker context `lighter` only, never Docker Desktop.
+Docker context `lighter` only, never Docker Desktop. The default `~/.docker/config.json` has `credsStore: desktop`, which hangs the image pull: use a scratch `DOCKER_CONFIG` containing `{}`.
 
 ```bash
 export DOCKER_HOST=unix:///Users/cr0hn/.lighter/docker.sock
+export DOCKER_CONFIG=$(mktemp -d); echo '{}' > "$DOCKER_CONFIG/config.json"
 S=$(mktemp -d); mkdir -p "$S/artifacts"
 uv run --no-project --with 'cryptography>=42' python - "$S" <<'PY' > "$S/test.pub.b64"
 import base64, sys
@@ -76,13 +77,13 @@ print(base64.b64encode(k.public_key().public_bytes(s.Encoding.Raw, s.PublicForma
 PY
 act workflow_dispatch -W .github/workflows/update-cve-db.yml \
   --input dry_run=true \
-  -s PLECOST_DB_SIGNING_KEY="$(cat "$S/test.pem")" \
   --env PLECOST_DB_VERIFY_KEY="$(cat "$S/test.pub.b64")" \
   -P ubuntu-latest=catthehacker/ubuntu:act-24.04 \
+  --container-daemon-socket - \
   --artifact-server-path "$S/artifacts"
 ```
 
-Add `--container-architecture linux/amd64` if setup-python fails on arm64. act proves the steps end to end against live NVD, wordpress.org and the live release, and the sign/verify chain; the `publish` job shows as skipped. It cannot prove branch protection on the state push, the real secret matching `keys/*.pub`, upload rate limits, the concurrency group or the schedule.
+`--container-daemon-socket -` is required: act would otherwise bind-mount the lighter socket into the job container and fail. No `-s PLECOST_DB_SIGNING_KEY` is needed: the `build` job always signs with its own ephemeral key (only `publish`, skipped in a dry run, reads the secret), so `test.pem` is not used here. Add `--container-architecture linux/amd64` if setup-python fails on arm64. If the live release already has today's patch the build ends with `published_today=true` and sign/verify and the artifact upload are skipped: to exercise them, run from a clone whose `origin` points at a repository with no `db-patches` release. A first full sweep (`--input wpvuln_full=true`) works the same way. act proves the steps end to end against live NVD, wordpress.org and the live release, and the sign/verify chain; the `publish` job shows as skipped. It cannot prove branch protection on the state push, the real secret matching `keys/*.pub`, upload rate limits, the concurrency group or the schedule.
 
 ## Tests
 
