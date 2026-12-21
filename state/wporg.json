@@ -25,6 +25,24 @@
    ],
    "2026-12-20"
   ],
+  "beeliked microsite plugin": [
+   [
+    [
+     "beeliked-microsite",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "churchope": [
+   [
+    [
+     "churchope-theme-icalendar-generator",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
   "contact form": [
    [
     [
@@ -99,6 +117,69 @@
    ],
    "2026-12-20"
   ],
+  "cp polls plugin": [
+   [
+    [
+     "cp-polls",
+     "plugin"
+    ],
+    [
+     "cp-referrer-and-conversions-tracking",
+     "plugin"
+    ],
+    [
+     "contact-form-to-email",
+     "plugin"
+    ],
+    [
+     "addonify-compare-products",
+     "plugin"
+    ],
+    [
+     "consensuspress-ai-publisher",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "google analytics top content widget plugin": [
+   [
+    [
+     "independent-analytics",
+     "plugin"
+    ],
+    [
+     "google-analytics-for-wordpress",
+     "plugin"
+    ],
+    [
+     "jetpack",
+     "plugin"
+    ],
+    [
+     "wp-statistics",
+     "plugin"
+    ],
+    [
+     "seo-by-rank-math",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "gravity forms dps pxpay plugin": [
+   [
+    [
+     "gravity-forms-dps-pxpay",
+     "plugin"
+    ],
+    [
+     "inspect-gravityforms",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
   "hd flv player plugin": [
    [
     [
@@ -143,6 +224,35 @@
    ],
    "2026-12-20"
   ],
+  "most popular posts widget plugin": [
+   [
+    [
+     "wordpress-popular-posts",
+     "plugin"
+    ],
+    [
+     "updraftplus",
+     "plugin"
+    ],
+    [
+     "wordfence",
+     "plugin"
+    ],
+    [
+     "essential-addons-for-elementor-lite",
+     "plugin"
+    ],
+    [
+     "jetpack",
+     "plugin"
+    ],
+    [
+     "elara",
+     "theme"
+    ]
+   ],
+   "2026-12-21"
+  ],
   "n a": [
    [
     [
@@ -180,6 +290,47 @@
    ],
    "2026-12-20"
   ],
+  "nativechurch": [
+   [],
+   "2026-12-21"
+  ],
+  "platform": [
+   [
+    [
+     "give",
+     "plugin"
+    ],
+    [
+     "woocommerce",
+     "plugin"
+    ],
+    [
+     "wc-donation-platform",
+     "plugin"
+    ],
+    [
+     "forminator",
+     "plugin"
+    ],
+    [
+     "charitable",
+     "plugin"
+    ],
+    [
+     "crowdfunding-platform",
+     "theme"
+    ],
+    [
+     "blog-over-pulse",
+     "theme"
+    ],
+    [
+     "the-podcaster",
+     "theme"
+    ]
+   ],
+   "2026-12-21"
+  ],
   "pretty link plugin": [
    [
     [
@@ -216,6 +367,51 @@
     ]
    ],
    "2026-12-20"
+  ],
+  "responsive thumbnail slider": [
+   [
+    [
+     "ml-slider",
+     "plugin"
+    ],
+    [
+     "smart-slider-3",
+     "plugin"
+    ],
+    [
+     "wp-responsive-thumbnail-slider",
+     "plugin"
+    ],
+    [
+     "ultimate-responsive-image-slider",
+     "plugin"
+    ],
+    [
+     "wp-vertical-image-slider",
+     "plugin"
+    ],
+    [
+     "listmode",
+     "theme"
+    ],
+    [
+     "gridbone",
+     "theme"
+    ],
+    [
+     "gridsoul",
+     "theme"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "rt prettyphoto plugin": [
+   [],
+   "2026-12-21"
+  ],
+  "simplr registration form plus plugin": [
+   [],
+   "2026-12-21"
   ],
   "spambam": [
    [],
@@ -258,6 +454,65 @@
    ],
    "2026-12-20"
   ],
+  "swfupload wordpress plugin": [
+   [
+    [
+     "wp-all-import",
+     "plugin"
+    ],
+    [
+     "youtube-uploader",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "tfo graphviz plugin": [
+   [
+    [
+     "wp-graphviz",
+     "plugin"
+    ],
+    [
+     "tfo-graphviz",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "theme designfolio plus": [
+   [],
+   "2026-12-21"
+  ],
+  "thumbnail carousel slider": [
+   [
+    [
+     "ml-slider",
+     "plugin"
+    ],
+    [
+     "smart-slider-3",
+     "plugin"
+    ],
+    [
+     "wp-carousel-free",
+     "plugin"
+    ],
+    [
+     "post-slider-and-carousel",
+     "plugin"
+    ],
+    [
+     "ultimate-responsive-image-slider",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "tinychat room spy plugin": [
+   [],
+   "2026-12-21"
+  ],
   "uploadify": [
    [
     [
@@ -283,9 +538,200 @@
    ],
    "2026-12-20"
   ],
+  "video playlist and gallery plugin": [
+   [
+    [
+     "robo-gallery",
+     "plugin"
+    ],
+    [
+     "modula-best-grid-gallery",
+     "plugin"
+    ],
+    [
+     "all-in-one-video-gallery",
+     "plugin"
+    ],
+    [
+     "elementor",
+     "plugin"
+    ],
+    [
+     "simply-gallery-block",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "view all posts page plugin": [
+   [
+    [
+     "all-in-one-wp-security-and-firewall",
+     "plugin"
+    ],
+    [
+     "updraftplus",
+     "plugin"
+    ],
+    [
+     "sg-security",
+     "plugin"
+    ],
+    [
+     "wordfence",
+     "plugin"
+    ],
+    [
+     "cms-tree-page-view",
+     "plugin"
+    ],
+    [
+     "multi-review-blog",
+     "theme"
+    ],
+    [
+     "st-halloween",
+     "theme"
+    ],
+    [
+     "terrasuite-agency",
+     "theme"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "watu quiz plugin": [
+   [
+    [
+     "watu",
+     "plugin"
+    ],
+    [
+     "quiz-cat",
+     "plugin"
+    ],
+    [
+     "chained-quiz",
+     "plugin"
+    ],
+    [
+     "likert-survey-master",
+     "plugin"
+    ],
+    [
+     "watu-bridge-to-mailchimp",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "woosidebars sidebar manager converter plugin": [
+   [],
+   "2026-12-21"
+  ],
   "wp cleanfix plugin": [
    [],
    "2026-12-20"
+  ],
+  "wp file upload plugin": [
+   [
+    [
+     "updraftplus",
+     "plugin"
+    ],
+    [
+     "wp-file-manager",
+     "plugin"
+    ],
+    [
+     "wp-fastest-cache",
+     "plugin"
+    ],
+    [
+     "wp-staging",
+     "plugin"
+    ],
+    [
+     "wp-optimize",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "wp ultimate csv importer plugin": [
+   [
+    [
+     "wp-ultimate-csv-importer",
+     "plugin"
+    ],
+    [
+     "wp-ultimate-exporter",
+     "plugin"
+    ],
+    [
+     "import-users-from-csv-with-meta",
+     "plugin"
+    ],
+    [
+     "import-users",
+     "plugin"
+    ],
+    [
+     "ultimate-member-widgets-for-elementor",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "wplms": [
+   [
+    [
+     "use-any-font",
+     "plugin"
+    ],
+    [
+     "wplms-coauthors-plus",
+     "plugin"
+    ],
+    [
+     "wplms-h5p-plugin",
+     "plugin"
+    ],
+    [
+     "gamipress",
+     "plugin"
+    ],
+    [
+     "wplms-mycred-addon",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
+  ],
+  "wplms learning management system for wordpress wordpress lms": [
+   [
+    [
+     "knit-pay",
+     "plugin"
+    ],
+    [
+     "wplms-h5p-plugin",
+     "plugin"
+    ],
+    [
+     "wplms-coauthors-plus",
+     "plugin"
+    ],
+    [
+     "wplms-mycred-addon",
+     "plugin"
+    ],
+    [
+     "wplms-badgeos",
+     "plugin"
+    ]
+   ],
+   "2026-12-21"
   ]
  },
  "names": {},
@@ -23134,6 +23580,10 @@
   "fluent-community": [
    "plugin",
    "2026-12-20"
+  ],
+  "fluent-connect": [
+   "plugin",
+   "2026-12-21"
   ],
   "fluent-crm": [
    "plugin",
@@ -62978,6 +63428,10 @@
   "wc-designer-pro": [
    "absent",
    "2026-12-20"
+  ],
+  "wc-donation-platform": [
+   "plugin",
+   "2026-12-21"
   ],
   "wc-dropi-integration": [
    "plugin",
