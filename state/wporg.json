@@ -97970,6 +97970,10 @@
    "closed",
    "2026-12-20"
   ],
+  "customizer-block-cf7": [
+   "plugin",
+   "2026-12-25"
+  ],
   "customizer-export-import": [
    "plugin",
    "2026-12-20"
@@ -143925,6 +143929,10 @@
   "userswp": [
    "plugin",
    "2026-12-20"
+  ],
+  "userswp-social-login": [
+   "plugin",
+   "2026-12-25"
   ],
   "usm-premium": [
    "absent",
