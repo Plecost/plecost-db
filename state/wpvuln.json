@@ -14296,6 +14296,14 @@
    "2026-12-23",
    ""
   ],
+  "CVE-2026-105952": [
+   "2026-12-26",
+   ""
+  ],
+  "CVE-2026-105954": [
+   "2026-12-26",
+   ""
+  ],
   "CVE-2026-105967": [
    "2026-12-23",
    ""
@@ -15839,6 +15847,10 @@
   "CVE-2026-115735": [
    "2026-12-23",
    ""
+  ],
+  "CVE-2026-115737": [
+   "2026-12-26",
+   "bigship-rest-api"
   ],
   "CVE-2026-11575": [
    "2026-12-23",
@@ -17836,6 +17848,10 @@
    "2026-12-23",
    "shortcodes-ultimate"
   ],
+  "CVE-2026-132059": [
+   "2026-12-26",
+   ""
+  ],
   "CVE-2026-132060": [
    "2026-12-23",
    ""
@@ -17843,6 +17859,10 @@
   "CVE-2026-132063": [
    "2026-12-23",
    "2c2p-redirect-api-for-woocommerce"
+  ],
+  "CVE-2026-132066": [
+   "2026-12-26",
+   ""
   ],
   "CVE-2026-132067": [
    "2026-12-23",
@@ -18340,6 +18360,10 @@
    "2026-12-23",
    "woocommerce-pos"
   ],
+  "CVE-2026-137780": [
+   "2026-12-26",
+   ""
+  ],
   "CVE-2026-137784": [
    "2026-12-23",
    "newsletter"
@@ -18415,6 +18439,18 @@
   "CVE-2026-141420": [
    "2026-12-23",
    "userswp"
+  ],
+  "CVE-2026-141466": [
+   "2026-12-26",
+   ""
+  ],
+  "CVE-2026-141467": [
+   "2026-12-26",
+   ""
+  ],
+  "CVE-2026-141473": [
+   "2026-12-26",
+   ""
   ],
   "CVE-2026-141520": [
    "2026-12-23",
@@ -18903,6 +18939,10 @@
   "CVE-2026-146965": [
    "2026-12-23",
    "woo-order-export-lite"
+  ],
+  "CVE-2026-146976": [
+   "2026-12-26",
+   ""
   ],
   "CVE-2026-146977": [
    "2026-12-23",
@@ -19456,6 +19496,14 @@
    "2026-12-23",
    "kadence-blocks"
   ],
+  "CVE-2026-152200": [
+   "2026-12-26",
+   ""
+  ],
+  "CVE-2026-152202": [
+   "2026-12-26",
+   ""
+  ],
   "CVE-2026-152235": [
    "2026-12-23",
    "give"
@@ -19702,6 +19750,10 @@
   ],
   "CVE-2026-15550": [
    "2026-12-23",
+   ""
+  ],
+  "CVE-2026-155922": [
+   "2026-12-26",
    ""
   ],
   "CVE-2026-15609": [
@@ -27147,6 +27199,7 @@
   "plugin:automatic": "2026-12-23",
   "plugin:automatic-ban-ip": "2026-12-23",
   "plugin:automatic-conversation": "2026-12-23",
+  "plugin:automatic-domain-changer": "2026-12-26",
   "plugin:automatic-featured-images-from-videos": "2026-12-23",
   "plugin:automatic-grid-image-listing": "2026-12-23",
   "plugin:automatic-internal-links-for-seo": "2026-12-23",
@@ -31863,6 +31916,7 @@
   "plugin:getresponse-integration": "2026-12-23",
   "plugin:getresponse-official": "2026-12-23",
   "plugin:getshop-ecommerce": "2026-12-23",
+  "plugin:getsitecontrol": "2026-12-26",
   "plugin:getsocial": "2026-12-23",
   "plugin:gettext-override-translations": "2026-12-23",
   "plugin:getty-images": "2026-12-23",
@@ -33417,6 +33471,7 @@
   "plugin:jw-player-plugin-for-wordpress": "2026-12-23",
   "plugin:jwp-a11y": "2026-12-23",
   "plugin:k-elements": "2026-12-23",
+  "plugin:ka3-accessibility-issue-register": "2026-12-26",
   "plugin:kadence-blocks": "2026-12-23",
   "plugin:kadence-blocks-pro": "2026-12-23",
   "plugin:kadence-shop-kit": "2026-12-23",
@@ -34942,6 +34997,7 @@
   "plugin:moving-users": "2026-12-23",
   "plugin:movylo-widget": "2026-12-23",
   "plugin:mow": "2026-12-23",
+  "plugin:moyasar": "2026-12-26",
   "plugin:mp-customize-login-page": "2026-12-23",
   "plugin:mp-restaurant-menu": "2026-12-23",
   "plugin:mp-timetable": "2026-12-23",

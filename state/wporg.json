@@ -7260,6 +7260,15 @@
    [],
    "2026-12-23"
   ],
+  "bigship rest api": [
+   [
+    [
+     "bigship-rest-api",
+     "plugin"
+    ]
+   ],
+   "2026-12-26"
+  ],
   "bit file manager 100 free open source file manager and code editor for wordpress": [
    [
     [
@@ -29365,6 +29374,31 @@
    ],
    "2026-12-23"
   ],
+  "gravity forms zero spam": [
+   [
+    [
+     "gravity-forms-zero-spam",
+     "plugin"
+    ],
+    [
+     "zero-spam",
+     "plugin"
+    ],
+    [
+     "activelayer-anti-spam-spam-protection-for-forms-comments",
+     "plugin"
+    ],
+    [
+     "contact-forms-anti-spam",
+     "plugin"
+    ],
+    [
+     "fluentform",
+     "plugin"
+    ]
+   ],
+   "2026-12-26"
+  ],
   "gravity smtp": [
    [
     [
@@ -39963,6 +39997,31 @@
     ]
    ],
    "2026-12-23"
+  ],
+  "migrate guru": [
+   [
+    [
+     "migrate-guru",
+     "plugin"
+    ],
+    [
+     "docket-cache",
+     "plugin"
+    ],
+    [
+     "ali2woo-lite",
+     "plugin"
+    ],
+    [
+     "post-export-import-with-media",
+     "plugin"
+    ],
+    [
+     "guru-seo-ai",
+     "plugin"
+    ]
+   ],
+   "2026-12-26"
   ],
   "migration backup staging": [
    [
@@ -75629,6 +75688,31 @@
    ],
    "2026-12-23"
   ],
+  "wp database backup": [
+   [
+    [
+     "updraftplus",
+     "plugin"
+    ],
+    [
+     "wp-staging",
+     "plugin"
+    ],
+    [
+     "wp-optimize",
+     "plugin"
+    ],
+    [
+     "jetpack",
+     "plugin"
+    ],
+    [
+     "all-in-one-wp-migration",
+     "plugin"
+    ]
+   ],
+   "2026-12-26"
+  ],
   "wp delicious": [
    [
     [
@@ -88273,6 +88357,10 @@
   "automatic-conversation": [
    "absent",
    "2026-12-20"
+  ],
+  "automatic-domain-changer": [
+   "plugin",
+   "2026-12-26"
   ],
   "automatic-featured-images-from-videos": [
    "plugin",
@@ -107646,6 +107734,10 @@
    "closed",
    "2026-12-20"
   ],
+  "getsitecontrol": [
+   "plugin",
+   "2026-12-26"
+  ],
   "getsocial": [
    "closed",
    "2026-12-20"
@@ -114014,6 +114106,10 @@
    "absent",
    "2026-12-20"
   ],
+  "ka3-accessibility-issue-register": [
+   "plugin",
+   "2026-12-26"
+  ],
   "kadence": [
    "theme",
    "2026-12-20"
@@ -120293,6 +120389,10 @@
   "mow": [
    "absent",
    "2026-12-20"
+  ],
+  "moyasar": [
+   "plugin",
+   "2026-12-26"
   ],
   "mp-customize-login-page": [
    "closed",
